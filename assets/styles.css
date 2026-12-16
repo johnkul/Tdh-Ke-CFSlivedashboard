@@ -31,8 +31,13 @@ html,
 body,
 .stApp {
   background: radial-gradient(circle at top left, #eaf2ff 0, #f3f6fb 28%, #f8fafc 100%) !important;
-  color: var(--tdh-text) !important;
   font-family: Inter, "Segoe UI", Roboto, Arial, sans-serif;
+}
+
+/* Text colour stays inside the app. Dropdown menus open outside .stApp and
+   take Streamlit's own light or dark colours. */
+.stApp {
+  color: var(--tdh-text) !important;
 }
 
 .main .block-container {
@@ -54,13 +59,10 @@ h4 {
   letter-spacing: -0.025em;
 }
 
-p,
-span,
-label,
-div,
-.stMarkdown,
-.stCaption,
-[data-testid="stMarkdownContainer"] {
+/* :where() keeps the original low specificity, so Streamlit's own component
+   colours still win, while menus outside the app are left alone. */
+:where(.stApp) :is(p, span, label, div),
+:where(.stApp) :is(.stMarkdown, .stCaption, [data-testid="stMarkdownContainer"]) {
   color: var(--tdh-text);
 }
 
@@ -1561,8 +1563,8 @@ section[data-testid="stSidebar"] [data-testid="stExpander"] details[open] > summ
   border-color: var(--c-border) !important;
 }
 
-section[data-testid="stSidebar"] [data-testid="stExpander"] details summary p,
-section[data-testid="stSidebar"] [data-testid="stExpander"] details summary span {
+section[data-testid="stSidebar"] div[data-testid="stExpander"] details summary p,
+section[data-testid="stSidebar"] div[data-testid="stExpander"] details summary span {
   color: var(--c-text) !important;
 }
 
