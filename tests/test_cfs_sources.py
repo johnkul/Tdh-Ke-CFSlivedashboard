@@ -300,4 +300,27 @@ class DisabilityGroupingTests(unittest.TestCase):
         self.assertEqual(table["Records"].tolist(),[1,2])
 
 
+class MultiResponseProfileTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app=dashboard_definitions()
+
+    def test_profile_counts_children_once_and_reads_pairs_across(self):
+        rows=[(1,"Food"),(1,"Shelter"),(2,"Food"),(3,"Food"),(3,"Shelter"),(3,"Education"),(4,"None"),
+              (5,"A"),(5,"B"),(5,"C"),(5,"D"),(5,"E"),(5,"F")]
+        long=pd.DataFrame(rows,columns=["record_id","issue_clean"]).assign(gender_clean="Girls")
+        per=self.app["multi_response_selections"](long,"issue_clean")
+        self.assertEqual(len(per),4)  # record 4 chose only "None"
+        profile=self.app["multi_response_profile"](per,"issue","issues")
+        self.assertEqual(profile["children"],4)
+        self.assertEqual(profile["multiple"],3)
+        self.assertAlmostEqual(profile["average"],(2+1+3+6)/4)
+        dist=profile["distribution"].set_index("Number")["Count"].to_dict()
+        self.assertEqual(dist,{"1 issue":1,"2 issues":1,"3 issues":1,"5 or more":1})
+        together=profile["together"]
+        self.assertEqual(together.loc["Food","Shelter"],67.0)   # 2 of 3 Food children
+        self.assertEqual(together.loc["Shelter","Food"],100.0)  # both Shelter children
+        self.assertTrue(pd.isna(together.loc["Food","Food"]))
+
+
 if __name__=="__main__":unittest.main()
