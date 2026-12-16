@@ -281,6 +281,10 @@ class DisabilityGroupingTests(unittest.TestCase):
             ("mentaly disturbed","Neurological impairments"),("Epileptic","Neurological impairments"),
             ("Eyes problem","Visual Impairment"),("Difficult talking","Speech Difficulty"),
             ("deaf","Hearing Impairment"),("Lame leg","Physical Disability"),
+            ("Cannot hear","Hearing Impairment"),("can't see","Visual Impairment"),("Not seeing well","Visual Impairment"),
+            ("Has fits","Neurological impairments"),("Slow in class","Neurological impairments"),
+            ("Behaviour problem","Neurological impairments"),("Heart problem","Chronic illnesses"),
+            ("Club foot","Physical Disability"),("No voice","Speech Difficulty"),
             ("Card saparetion",review),("Other",review),
         ]:
             self.assertEqual(clean(answer),expected,answer)

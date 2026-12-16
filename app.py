@@ -1625,18 +1625,24 @@ DISABILITY_KEYWORDS = (
         "neurological", "adhd", "autism", "autistic", "bipolar", "dyslexia", "intellectual", "learning",
         "mental", "psychiatric", "psychological", "psychosocial", "psycho", "trauma", "torture",
         "epilepsy", "epileptic", "seizure", "convulsion", "hyperactive", "slow learner",
+        "fits", "slow", "behaviour", "behavior", "concentrat", "memory", "stress", "depress",
+        "anxiety", "madness", "insane", "retard",
     )),
     ("Chronic illnesses", (
         "chronic", "diabetes", "diabetic", "blood pressure", "hypertension", "asthma", "sickle",
-        "hiv", "heart", "kidney", "cancer", "tuberculosis",
+        "hiv", "heart", "kidney", "cancer", "tuberculosis", "anaemia", "anemia", "liver",
     )),
     ("Albinism", ("albinism", "albino")),
-    ("Visual Impairment", ("visual", "vision", "eye", "eyes", "blind", "sight")),
-    ("Hearing Impairment", ("hearing", "deaf", "ear", "ears")),
-    ("Speech Difficulty", ("speech", "speak", "talk", "mute", "dumb", "stammer", "stutter")),
+    ("Visual Impairment", (
+        "visual", "vision", "eye", "eyes", "blind", "sight", "see", "seeing", "squint", "cataract",
+    )),
+    # "hear" also starts "heart", but Chronic illnesses is checked first.
+    ("Hearing Impairment", ("hearing", "hear", "deaf", "ear", "ears")),
+    ("Speech Difficulty", ("speech", "speak", "talk", "mute", "dumb", "stammer", "stutter", "voice")),
     ("Physical Disability", (
         "physical", "leg", "legs", "arm", "arms", "hand", "limb", "walk", "lame", "cripple", "paraly",
         "polio", "amputee", "amputat", "wheelchair", "mobility", "cerebral palsy", "spine", "spinal",
+        "foot", "feet", "hip", "knee", "finger", "deform", "crawl", "fracture", "hunchback",
     )),
 )
 DISABILITY_FUZZY_WORDS = {
