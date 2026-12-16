@@ -9,3 +9,4 @@ data/historical/*.csv
 data/~$*
 *.pkl
 validation-report*.json
+.cfs_archive_cache/

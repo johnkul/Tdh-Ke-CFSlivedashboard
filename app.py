@@ -17,6 +17,7 @@ Data source:
 from __future__ import annotations
 
 import base64
+import functools
 import hashlib
 import hmac
 import html as html_lib
@@ -35,6 +36,7 @@ import plotly.express as px
 import requests
 import streamlit as st
 import streamlit.components.v1 as components
+from cfs_sources import blank as source_blank, comparable as source_comparable, memoize_scalar
 from cfs_sources import (
     VERSION as COMBINED_SOURCE_VERSION, INTERNAL_FIELDS, PUBLIC_SOURCE_FIELDS,
     archive_signatures, file_signature, load_archive, normalize_source, reconcile,
@@ -1014,7 +1016,7 @@ def translate_kobo_support_choices(value, choice_map: dict):
     return raw + "; " + "; ".join(dict.fromkeys(labels))
 
 
-@st.cache_data(show_spinner=False, ttl=KOBO_CACHE_TTL_SECONDS, max_entries=4)
+@st.cache_data(show_spinner=False, ttl=KOBO_CACHE_TTL_SECONDS, max_entries=1)
 def fetch_kobo_submissions(base_url: str, asset_uid: str, token: str, refresh_nonce: int = 0):
     """Fetch every page from Kobo KPI v2 and return raw records plus metadata."""
     del refresh_nonce  # Included only to provide an explicit cache-busting key.
@@ -1150,6 +1152,7 @@ def render_app_footer() -> None:
     )
 
 
+@memoize_scalar
 def norm_text(value) -> str:
     if pd.isna(value):
         return ""
@@ -1159,6 +1162,7 @@ def norm_text(value) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
+@memoize_scalar
 def smart_title(value) -> str:
     if pd.isna(value) or str(value).strip() == "":
         return MISSING
@@ -1187,6 +1191,7 @@ ISSUE_OTHER_LOOKUP = build_lookup(ISSUE_OTHER_MAP)
 AGENCY_LOOKUP = build_lookup(AGENCY_MAP)
 
 
+@memoize_scalar
 def yes_no(value) -> str:
     if pd.isna(value):
         return MISSING
@@ -1205,6 +1210,7 @@ def is_yes(value) -> bool:
     return yes_no(value) == "Yes"
 
 
+@memoize_scalar
 def clean_first_visit(value) -> str:
     """Clean first-visit responses that may be Yes/No or text labels."""
     yn = yes_no(value)
@@ -1311,6 +1317,7 @@ def repair_first_visit_columns(data: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
+@memoize_scalar
 def clean_gender(value) -> str:
     key = norm_text(value)
     if not key:
@@ -1356,10 +1363,12 @@ def fuzzy_harmonize(value, lookup: dict, cutoff: float = 0.86, fallback_title: b
     return smart_title(value) if fallback_title else str(value)
 
 
+@memoize_scalar
 def clean_staff(value) -> str:
     return fuzzy_harmonize(value, STAFF_LOOKUP, cutoff=0.88)
 
 
+@memoize_scalar
 def clean_issue_other(value) -> str:
     """Map free-text issue-other responses back to the main core issue list.
 
@@ -1448,6 +1457,7 @@ def age_group(value) -> str:
     return MISSING
 
 
+@memoize_scalar
 def clean_referral_destination(value) -> str:
     key = norm_text(value)
     if not key:
@@ -1463,6 +1473,7 @@ def clean_referral_destination(value) -> str:
     return smart_title(value)
 
 
+@memoize_scalar
 def clean_location(value) -> str:
     """Apply the approved settlement-location taxonomy to labels or XML codes."""
     key = norm_text(value)
@@ -1493,6 +1504,7 @@ def clean_location(value) -> str:
     return fuzzy_harmonize(value, LOCATION_LOOKUP, cutoff=0.86)
 
 
+@memoize_scalar
 def clean_settlement(value) -> str:
     """Normalize Kobo camp/settlement choice labels and XML codes."""
     key = norm_text(value)
@@ -1505,6 +1517,7 @@ def clean_settlement(value) -> str:
     return smart_title(str(value).replace("_", " "))
 
 
+@memoize_scalar
 def clean_cfs(value) -> str:
     """Convert CFS labels or underscored XML codes to user-facing names."""
     key = norm_text(value)
@@ -1526,6 +1539,7 @@ def clean_cfs(value) -> str:
     return " ".join(parts)
 
 
+@memoize_scalar
 def clean_disability_type(value) -> str:
     key = norm_text(value)
     if not key:
@@ -1539,10 +1553,12 @@ def clean_disability_type(value) -> str:
     return smart_title(value)
 
 
+@memoize_scalar
 def is_game_placeholder(value) -> bool:
     return norm_text(value) in GAME_PLACEHOLDERS
 
 
+@memoize_scalar
 def clean_game_label(value) -> str:
     key = norm_text(value)
     if not key:
@@ -1560,7 +1576,21 @@ def clean_game_label(value) -> str:
     return MISSING if norm_text(harmonized) in GAME_PLACEHOLDERS else harmonized
 
 
-def extract_game_labels(*values) -> Set[str]:
+def extract_game_labels(*values) -> Tuple[str, ...]:
+    """Game labels for one response, in the same order as before caching,
+    so long tables and tie-breaks stay exactly as they were."""
+    try:
+        return _game_labels_cached(values)
+    except TypeError:
+        return tuple(_game_labels(*values))
+
+
+@functools.lru_cache(maxsize=65536, typed=True)
+def _game_labels_cached(values) -> Tuple[str, ...]:
+    return tuple(_game_labels(*values))
+
+
+def _game_labels(*values) -> Set[str]:
     labels: Set[str] = set()
     real_values = [v for v in values if pd.notna(v) and not is_game_placeholder(v)]
     combined = " ".join(str(v) for v in real_values)
@@ -1750,7 +1780,17 @@ ISSUE_TEXT_ALIASES = {
 }
 
 
-def extract_issue_labels_from_text(value) -> Set[str]:
+def extract_issue_labels_from_text(value) -> Tuple[str, ...]:
+    """Issue labels for one response, in the same order as before caching."""
+    return _issue_labels_cached(value)
+
+
+@memoize_scalar
+def _issue_labels_cached(value) -> Tuple[str, ...]:
+    return tuple(_issue_labels(value))
+
+
+def _issue_labels(value) -> Set[str]:
     labels: Set[str] = set()
     key_full = norm_text(value)
     if not key_full:
@@ -3447,6 +3487,17 @@ def finalize_dashboard_records(df):
     return df
 
 
+def clear_value_caches() -> None:
+    """Release the per-value lookup caches once a dataset is prepared. They
+    only speed up building it, and would otherwise hold memory until restart."""
+    for function in (norm_text, smart_title, yes_no, clean_first_visit, clean_gender, clean_staff,
+                     clean_issue_other, clean_referral_destination, clean_location, clean_settlement,
+                     clean_cfs, clean_disability_type, is_game_placeholder, clean_game_label,
+                     _issue_labels_cached, source_blank, source_comparable):
+        function.cache_clear()
+    _game_labels_cached.cache_clear()
+
+
 def dashboard_render_frame(snapshot):
     """Copy values for one rerun without deep-copying the private audit.
 
@@ -3457,7 +3508,9 @@ def dashboard_render_frame(snapshot):
     return pd.DataFrame(snapshot, copy=True)
 
 
-@st.cache_resource(show_spinner=False, ttl=KOBO_CACHE_TTL_SECONDS, max_entries=4)
+# One entry: each 30-minute refresh window replaces the previous dataset
+# instead of keeping up to four full copies in memory.
+@st.cache_resource(show_spinner=False, ttl=KOBO_CACHE_TTL_SECONDS, max_entries=1)
 def load_combined_dashboard(base_url, asset_uid, token, signatures, archive_timezone="UTC", refresh_nonce=0,
                             use_live=True, version=COMBINED_SOURCE_VERSION, refresh_window=0):
     """Reconcile raw sources before running the established calculations once."""
@@ -3507,6 +3560,7 @@ def load_combined_dashboard(base_url, asset_uid, token, signatures, archive_time
     assert df["record_id"].is_unique
     for frame in (issues, supports, games):
         assert set(frame["record_id"]).issubset(set(df["record_id"]))
+    clear_value_caches()
     return len(combined), df, issues, supports, games, metadata["fetched_at"], pages
 
 
