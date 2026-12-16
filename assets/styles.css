@@ -1159,3 +1159,203 @@ section[data-testid="stSidebar"] ::-webkit-scrollbar-thumb:hover {
     text-align: left;
   }
 }
+
+/* --------------------------------------------------------------------------
+   Filter panel redesign: readability and accessibility
+   Filters first, visible labels, 44px targets, AA contrast, focus rings.
+   -------------------------------------------------------------------------- */
+section[data-testid="stSidebar"] {
+  background: #ffffff !important;
+}
+
+.filter-panel-title {
+  color: #0f172a !important;
+  font-size: 1.3rem;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.filter-badge {
+  display: inline-block;
+  margin-left: .35rem;
+  padding: .1rem .55rem;
+  border-radius: 999px;
+  background: #e2e8f0;
+  color: #334155 !important;
+  font-size: .85rem;
+  font-weight: 700;
+  vertical-align: .15rem;
+}
+
+.filter-badge.is-active {
+  background: #1d4ed8;
+  color: #ffffff !important;
+}
+
+.filter-result-card {
+  display: block;
+  margin: .5rem 0 .75rem;
+  padding: .7rem .9rem;
+  background: #eef3ff;
+  border: 0;
+  border-radius: 10px;
+  box-shadow: none;
+}
+
+.filter-result-card span {
+  display: block;
+  color: #334155 !important;
+  font-size: .9rem;
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.filter-result-card b {
+  color: #1e3a8a !important;
+  font-size: 1.55rem;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.filter-result-card small {
+  color: #334155 !important;
+  font-size: .95rem;
+  font-weight: 500;
+}
+
+.filter-group-label {
+  color: #0f172a !important;
+  font-size: 1rem;
+  font-weight: 700;
+  margin-bottom: -.25rem;
+}
+
+/* Bordered filter groups replace expanders, so values stay visible. */
+section[data-testid="stSidebar"] [data-testid="stVerticalBlockBorderWrapper"] {
+  border-color: #d8dee8 !important;
+  border-radius: 12px !important;
+  background: #ffffff;
+}
+
+/* Labels: readable size and weight, sentence case. */
+section[data-testid="stSidebar"] .stDateInput label,
+section[data-testid="stSidebar"] .stMultiSelect label,
+section[data-testid="stSidebar"] .stSelectbox label,
+section[data-testid="stSidebar"] [data-testid="stSegmentedControl"] label,
+section[data-testid="stSidebar"] [data-testid="stWidgetLabel"] p {
+  color: #0f172a !important;
+  font-size: .98rem !important;
+  font-weight: 700 !important;
+}
+
+/* Help and caption text at AA contrast (7.6:1 on white). */
+section[data-testid="stSidebar"] .stCaption,
+section[data-testid="stSidebar"] [data-testid="stCaptionContainer"],
+section[data-testid="stSidebar"] [data-testid="stCaptionContainer"] p,
+section[data-testid="stSidebar"] small {
+  color: #475569 !important;
+  font-size: .88rem !important;
+  font-weight: 500 !important;
+}
+
+/* 44px minimum targets for every sidebar control. */
+section[data-testid="stSidebar"] [data-baseweb="select"] > div,
+section[data-testid="stSidebar"] [data-baseweb="input"],
+section[data-testid="stSidebar"] .stButton button {
+  min-height: 44px !important;
+}
+
+section[data-testid="stSidebar"] [data-baseweb="select"] > div,
+section[data-testid="stSidebar"] [data-baseweb="input"] {
+  border-color: #94a3b8 !important;
+}
+
+/* Date presets: a 2x2 grid of equal buttons instead of a cramped pill row.
+   Streamlit 1.63 renders st.segmented_control as stButtonGroup > radiogroup > radio buttons. */
+section[data-testid="stSidebar"] [data-testid="stButtonGroup"] [role="radiogroup"] {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  width: 100%;
+}
+
+section[data-testid="stSidebar"] [data-testid="stButtonGroup"] [role="radio"] {
+  width: 100%;
+  min-height: 44px;
+  justify-content: center;
+  margin: 0 !important;
+  padding: .25rem .4rem !important;
+  white-space: nowrap;
+  border-radius: 8px !important;
+  border: 1px solid #cbd5e1 !important;
+  background: #ffffff !important;
+  color: #0f172a !important;
+  font-weight: 600 !important;
+}
+
+section[data-testid="stSidebar"] [data-testid="stButtonGroup"] [role="radio"] p {
+  color: inherit !important;
+  font-weight: inherit !important;
+}
+
+section[data-testid="stSidebar"] [data-testid="stButtonGroup"] [role="radio"][aria-checked="true"] {
+  background: #1d4ed8 !important;
+  border-color: #1d4ed8 !important;
+  color: #ffffff !important;
+}
+
+/* Selected values: dark text on light blue (9:1). */
+section[data-testid="stSidebar"] [data-baseweb="tag"] {
+  background: #e0e9ff !important;
+  color: #1e3a8a !important;
+  border: 1px solid #93b4f5 !important;
+  border-radius: 6px !important;
+  font-size: .9rem !important;
+}
+
+/* Visible keyboard focus everywhere; never rely on hover alone. */
+.stApp button:focus-visible,
+.stApp a:focus-visible,
+.stApp input:focus-visible,
+.stApp [data-baseweb="select"] > div:focus-within,
+.stApp [role="tab"]:focus-visible {
+  outline: 2px solid #1d4ed8 !important;
+  outline-offset: 2px !important;
+}
+
+/* Removable active-filter chips above the analysis. */
+.st-key-active_filter_chips .stButton button {
+  min-height: 36px;
+  border-radius: 999px !important;
+  background: #eef3ff !important;
+  border: 1px solid #1d4ed8 !important;
+  color: #1e3a8a !important;
+  font-weight: 600 !important;
+  box-shadow: none;
+}
+
+.st-key-active_filter_chips .stButton button p {
+  color: #1e3a8a !important;
+}
+
+.st-key-active_filter_chips .stButton button[kind="tertiary"] {
+  background: transparent !important;
+  border-color: transparent !important;
+  text-decoration: underline;
+}
+
+.record-status {
+  border-left-width: 1px;
+  border-radius: 10px;
+  font-weight: 700;
+  color: #14532d !important;
+}
+
+/* Calm motion for people who ask for it. */
+@media (prefers-reduced-motion: reduce) {
+  .metric-card, .insight-card, .stButton > button, .stDownloadButton > button {
+    transition: none !important;
+    transform: none !important;
+  }
+}

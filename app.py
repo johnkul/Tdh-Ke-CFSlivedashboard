@@ -2828,11 +2828,9 @@ def nav_menu(options: List[str], key: str = "dashboard_section") -> str:
     return st.selectbox(
         "Dashboard section",
         options,
-        index=options.index(st.session_state[key]),
         key=key,
         format_func=section_label,
         help="Choose the analysis you need. Active filters remain in place.",
-        label_visibility="collapsed",
     )
 
 
@@ -2857,66 +2855,37 @@ def section_intro_card(section: str) -> None:
     )
 
 
-def selector_control(label: str, options: List[str], key: str, order: Optional[List] = None) -> List[str]:
-    """Professional All/Custom selector used inside the sidebar filter panel."""
-    mode_key = f"filter_mode_{key}"
-    values_key = f"filter_values_{key}"
+def multiselect_filter(
+    label: str,
+    data: pd.DataFrame,
+    column: str,
+    all_label: str,
+    order: Optional[List] = None,
+    help_text: Optional[str] = None,
+) -> List[str]:
+    """One always-visible, labelled multi-select whose options show record counts.
 
-    if mode_key not in st.session_state:
-        st.session_state[mode_key] = "All"
-    if values_key not in st.session_state:
-        st.session_state[values_key] = []
-
-    # Remove stale selections when source data changes.
-    st.session_state[values_key] = [v for v in st.session_state[values_key] if v in options]
-
-    if not options:
-        st.caption("No values available after previous filters.")
-        return []
-
-    if hasattr(st, "segmented_control"):
-        try:
-            mode = st.segmented_control("Scope", ["All", "Custom"], key=mode_key, label_visibility="collapsed")
-        except Exception:
-            mode = st.radio("Scope", ["All", "Custom"], horizontal=True, key=mode_key, label_visibility="collapsed")
-    else:
-        mode = st.radio("Scope", ["All", "Custom"], horizontal=True, key=mode_key, label_visibility="collapsed")
-
-    if mode == "All":
-        st.markdown(
-            f"<div class='filter-all-note'>All <b>{len(options):,}</b> available values are included.</div>",
-            unsafe_allow_html=True,
-        )
-        return []
-
-    if hasattr(st, "pills") and len(options) <= 12:
-        try:
-            selected = st.pills(
-                "Choose values",
-                options,
-                selection_mode="multi",
-                key=values_key,
-                label_visibility="collapsed",
-            ) or []
-        except Exception:
-            selected = st.multiselect("Choose values", options, key=values_key, placeholder="Type to search", label_visibility="collapsed")
-    else:
-        selected = st.multiselect("Choose values", options, key=values_key, placeholder="Type to search", label_visibility="collapsed")
-
-    st.caption(f"{len(selected):,} selected" if selected else "Custom mode: select one or more values.")
-    return selected
-
-
-def multiselect_filter(label: str, data: pd.DataFrame, column: str, order: Optional[List] = None) -> List[str]:
+    An empty selection means "all values". Options are limited to records that
+    survive the earlier filters, so the cascade stays explicit to the user.
+    """
     options = ordered_unique(data[column], order=order) if column in data.columns else []
     key = re.sub(r"[^a-zA-Z0-9]+", "_", column).strip("_").lower()
-    with st.sidebar.expander(label, expanded=False):
-        available_records = len(data) if column in data.columns else 0
-        st.markdown(
-            f"<div class='filter-meta'><span>{len(options):,} values</span><span>{available_records:,} records in scope</span></div>",
-            unsafe_allow_html=True,
-        )
-        return selector_control(label, options, key=key, order=order)
+    values_key = f"filter_values_{key}"
+    # Drop selections that are no longer reachable after an earlier filter changed.
+    if values_key in st.session_state:
+        st.session_state[values_key] = [v for v in st.session_state[values_key] if v in options]
+    if not options:
+        st.selectbox(label, ["No values for the earlier filters"], disabled=True, key=f"filter_empty_{key}", help=help_text)
+        return []
+    counts = data[column].astype(str).value_counts()
+    return st.multiselect(
+        label,
+        options,
+        key=values_key,
+        format_func=lambda value: f"{value} · {int(counts.get(str(value), 0)):,}",
+        placeholder=f"{all_label} ({len(options):,})",
+        help=help_text,
+    )
 
 
 def filter_if_selected(data: pd.DataFrame, column: str, selected: List[str]) -> pd.DataFrame:
@@ -3492,21 +3461,31 @@ page_header(
     "Professional monitoring dashboard for CFS visits, demographics, protection issues, support, activities, referrals, and data quality.",
 )
 
-st.sidebar.markdown("<div class='sidebar-title'>Dashboard Controls</div>", unsafe_allow_html=True)
-st.sidebar.caption(APP_VERSION)
-if auth_required:
-    st.sidebar.caption(f"Signed in: {getattr(st.user, 'email', getattr(st.user, 'name', 'Authenticated user'))}")
-    st.sidebar.button("Sign out", on_click=st.logout, use_container_width=True)
-if st.sidebar.button("↺ Reset view", use_container_width=True, help="Clear active filters and return to the default dashboard view."):
-    for state_key in list(st.session_state.keys()):
-        if (
-            state_key.startswith("filter_")
-            or state_key.startswith("staff_device_audit_")
-            or state_key
-            in {"date_from_filter", "date_to_filter", "dashboard_section", "dashboard_section_category"}
-        ):
+def clear_filter_keys(*keys: str) -> None:
+    """Return filter widgets to "all". Values are assigned, not deleted, so the
+    browser shows the cleared widget too; deleting a live widget's key leaves
+    the old selection visible even though the data is no longer filtered."""
+    for state_key in keys:
+        if state_key.startswith("filter_values_"):
+            st.session_state[state_key] = []
+        elif state_key == "filter_date_preset":
+            st.session_state[state_key] = "All time"
+        else:
             st.session_state.pop(state_key, None)
-    st.rerun()
+
+
+def reset_dashboard_filters() -> None:
+    """Clear every filter before the widgets are recreated on the next run."""
+    clear_filter_keys(*[
+        state_key for state_key in list(st.session_state.keys())
+        if state_key.startswith(("filter_", "staff_device_audit_"))
+        or state_key in {"date_from_filter", "date_to_filter"}
+    ])
+
+
+# Filters come first in the sidebar. Source status, reconciliation and app
+# details are rendered later and therefore appear below the filters.
+filter_panel = st.sidebar.container()
 
 data_path = Path(os.environ.get("CFS_DATA_PATH") or HISTORICAL_PRIMARY_PATH)
 secondary_paths = list(HISTORICAL_SECONDARY_PATHS)
@@ -3609,102 +3588,103 @@ with st.sidebar.expander("ℹ Live data & performance", expanded=False):
         load_combined_dashboard.clear()
         st.rerun()
 
-# Reserve a persistent navigation position above the filters. The container is
-# populated after filtering so it can also show the current record count.
-section_nav_slot = st.sidebar.container()
+# App details sit below the filters and source status.
+st.sidebar.divider()
+st.sidebar.caption(APP_VERSION)
+if auth_required:
+    st.sidebar.caption(f"Signed in: {getattr(st.user, 'email', getattr(st.user, 'name', 'Authenticated user'))}")
+    st.sidebar.button("Sign out", on_click=st.logout, use_container_width=True)
+with st.sidebar.expander("How to use this dashboard", expanded=False):
+    st.markdown(
+        "1. Set **filters** at the top of this panel; the record count updates as you go.\n"
+        "2. Choose a **dashboard section** above the analysis; filters carry across sections.\n"
+        "3. Remove one filter from the chips above the analysis, or use **Reset all**.\n\n"
+        "**CPV:** Community-based protection volunteer  \n"
+        "**First-visit rate:** Share recorded as visiting for the first time  \n"
+        "**Mention count:** One record may contain several selected responses"
+    )
 
-# Sidebar filters
-st.sidebar.markdown("---")
-st.sidebar.markdown("<div class='sidebar-title'>Smart Filters</div>", unsafe_allow_html=True)
-st.sidebar.caption("Filters cascade automatically: each selection updates the available options below it.")
+DATE_PRESETS = {"All time": None, "Last 30 days": 30, "Last 90 days": 90, "Custom": "custom"}
 
-valid_dates = df["date"].dropna()
-filtered = df.copy()
-if not valid_dates.empty:
-    min_date, max_date = valid_dates.min().date(), valid_dates.max().date()
-    with st.sidebar.expander("📅 Date range", expanded=True):
+with filter_panel:
+    filter_header_slot = st.container()
+
+    valid_dates = df["date"].dropna()
+    filtered = df.copy()
+    with st.container(border=True):
+        if not valid_dates.empty:
+            min_date, max_date = valid_dates.min().date(), valid_dates.max().date()
+            date_preset = st.segmented_control(
+                "Date submitted",
+                list(DATE_PRESETS),
+                default="All time",
+                key="filter_date_preset",
+                help="Quick ranges count back from the latest record in the data.",
+            ) or "All time"
+            if date_preset == "Custom":
+                c1, c2 = st.columns(2)
+                with c1:
+                    from_date = st.date_input("From", value=min_date, min_value=min_date, max_value=max_date, key="date_from_filter", format="DD/MM/YYYY")
+                with c2:
+                    to_date = st.date_input("To", value=max_date, min_value=min_date, max_value=max_date, key="date_to_filter", format="DD/MM/YYYY")
+                if from_date > to_date:
+                    from_date, to_date = to_date, from_date
+            else:
+                preset_days = DATE_PRESETS[date_preset]
+                from_date = max(min_date, max_date - pd.Timedelta(days=preset_days - 1).to_pytimedelta()) if preset_days else min_date
+                to_date = max_date
+                st.caption(f"{from_date:%d %b %Y} – {to_date:%d %b %Y}")
+            filtered = filtered[filtered["date"].between(pd.to_datetime(from_date), pd.to_datetime(to_date), inclusive="both")].copy()
+            date_label = f"{from_date:%d %b %Y} – {to_date:%d %b %Y}"
+            date_is_filtered = from_date != min_date or to_date != max_date
+        else:
+            st.caption("Date submitted: no dates recorded in the current data.")
+            date_label = "All available dates"
+            date_is_filtered = False
+
+    with st.container(border=True):
+        st.markdown("<div class='filter-group-label'>Location</div>", unsafe_allow_html=True)
+        st.caption("Narrow from camp to a single site. Each list only offers values inside your earlier choices. Leave a list empty to include everything.")
+        selected_camp = multiselect_filter("Camp", filtered, "settlement_clean", "All camps")
+        filtered = filter_if_selected(filtered, "settlement_clean", selected_camp)
+        selected_location = multiselect_filter("Specific location", filtered, "location_clean", "All locations")
+        filtered = filter_if_selected(filtered, "location_clean", selected_location)
+        selected_cfs = multiselect_filter("CFS / site", filtered, "cfs_clean", "All sites")
+        filtered = filter_if_selected(filtered, "cfs_clean", selected_cfs)
+
+    with st.container(border=True):
+        selected_staff = multiselect_filter(
+            "Staff / CPV", filtered, "staff_clean", "All staff",
+            help_text="Type a name to search. Leave empty to include every staff member.",
+        )
+        filtered = filter_if_selected(filtered, "staff_clean", selected_staff)
+
+    active_filter_count = int(date_is_filtered) + sum(bool(values) for values in [selected_camp, selected_location, selected_cfs, selected_staff])
+    with filter_header_slot:
+        title_col, reset_col = st.columns([3, 2], vertical_alignment="center")
+        with title_col:
+            badge_class = "filter-badge is-active" if active_filter_count else "filter-badge"
+            st.markdown(
+                f"<div class='filter-panel-title'>Filters <span class='{badge_class}'>{active_filter_count} active</span></div>",
+                unsafe_allow_html=True,
+            )
+        with reset_col:
+            st.button(
+                "Reset all", key="reset_all_filters", on_click=reset_dashboard_filters,
+                disabled=active_filter_count == 0, width="stretch",
+                help="Clear every filter. Your dashboard section stays the same.",
+            )
         st.markdown(
-            f"<div class='filter-meta'><span>Date submission range</span><span>{min_date:%d %b %Y} → {max_date:%d %b %Y}</span></div>",
+            f"<div class='filter-result-card' role='status' aria-live='polite'>"
+            f"<span>Matching records</span><b>{len(filtered):,} <small>of {len(df):,}</small></b></div>",
             unsafe_allow_html=True,
         )
-        c1, c2 = st.columns(2)
-        with c1:
-            from_date = st.date_input("From", value=min_date, min_value=min_date, max_value=max_date, key="date_from_filter")
-        with c2:
-            to_date = st.date_input("To", value=max_date, min_value=min_date, max_value=max_date, key="date_to_filter")
-    if from_date > to_date:
-        from_date, to_date = to_date, from_date
-    filtered = filtered[filtered["date"].between(pd.to_datetime(from_date), pd.to_datetime(to_date), inclusive="both")].copy()
-    date_label = f"{from_date:%d %b %Y} to {to_date:%d %b %Y}"
-    date_is_filtered = from_date != min_date or to_date != max_date
-else:
-    date_label = "All available dates"
-    date_is_filtered = False
+        if filtered.empty and active_filter_count:
+            st.warning("No records match these filters. Remove the most recent filter or use Reset all.")
 
-with st.sidebar.expander("📍 Location filters", expanded=True):
-    st.caption("Select from broad location to specific CFS; choices cascade automatically.")
-    selected_camp = multiselect_filter("🏕 Camp", filtered, "settlement_clean")
-    filtered = filter_if_selected(filtered, "settlement_clean", selected_camp)
-    selected_location = multiselect_filter("📌 Specific location", filtered, "location_clean")
-    filtered = filter_if_selected(filtered, "location_clean", selected_location)
-    selected_cfs = multiselect_filter("🏛 CFS / site", filtered, "cfs_clean")
-    filtered = filter_if_selected(filtered, "cfs_clean", selected_cfs)
-
-with st.sidebar.expander("👤 Staff / CPV filter", expanded=False):
-    st.caption("Optionally focus the dashboard on submissions recorded by selected staff.")
-    selected_staff = multiselect_filter("👤 Staff / CPV", filtered, "staff_clean")
-    filtered = filter_if_selected(filtered, "staff_clean", selected_staff)
-
-filter_summary_bits = [
-    f"Date selected: {date_label}",
-    f"Camp Name: {', '.join(selected_camp) if selected_camp else 'All camps'}",
-    f"Specific camp location: {', '.join(selected_location) if selected_location else 'All specific camp locations'}",
-    f"CFS / site: {', '.join(selected_cfs) if selected_cfs else 'All CFS / sites'}",
-    f"Staff: {', '.join(selected_staff) if selected_staff else 'All staff'}",
-]
-with st.sidebar.expander("Current filter path", expanded=False):
-    st.markdown(
-        f"<div class='filter-summary'>{'<br>'.join(filter_summary_bits)}</div>",
-        unsafe_allow_html=True,
-    )
-active_filter_count = int(date_is_filtered) + sum(bool(values) for values in [selected_camp, selected_location, selected_cfs, selected_staff])
-st.sidebar.markdown(
-    f"<div class='filter-result-card'><span>{active_filter_count} active filters · records</span><b>{len(filtered):,}</b></div>",
-    unsafe_allow_html=True,
-)
-
-with section_nav_slot:
-    current_section = st.session_state.get("dashboard_section", SECTION_OPTIONS[0])
-    current_meta = SECTION_META.get(current_section, SECTION_META[SECTION_OPTIONS[0]])
-    nav_accent, nav_soft = SECTION_NAV_TONES.get(
-        current_section,
-        SECTION_NAV_TONES["Overview"],
-    )
-    st.markdown(
-        f"""
-        <div class="dashboard-section-nav-marker" style="--section-accent:{nav_accent};--section-soft:{nav_soft};">
-            <div class="dashboard-section-nav-icon">{current_meta['icon']}</div>
-            <div class="dashboard-section-nav-copy">
-                <div class="dashboard-section-nav-kicker">Explore dashboard</div>
-                <div class="dashboard-section-nav-title">Dashboard section</div>
-                <div class="dashboard-section-nav-help">Choose an analysis view; filters remain active.</div>
-            </div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-    section = nav_menu(SECTION_OPTIONS)
-    active_meta = SECTION_META[section]
-    st.caption(f"{SECTION_CATEGORY[section]} · {len(filtered):,} filtered records")
-    with st.expander("How to use this dashboard", expanded=False):
-        st.markdown(
-            "1. Choose a **dashboard section**.\n"
-            "2. Apply filters below; selections carry across views.\n"
-            "3. Read the section purpose shown above each analysis.\n\n"
-            "**CPV:** Community-based protection volunteer  \n"
-            "**First-visit rate:** Share recorded as visiting for the first time  \n"
-            "**Mention count:** One record may contain several selected responses"
-        )
+# Section navigation sits above the analysis, not inside the filter panel.
+section = nav_menu(SECTION_OPTIONS)
+st.caption(f"{SECTION_CATEGORY[section]} · {SECTION_META[section]['desc']}")
 
 ctx_cols = ["record_id", "settlement_clean", "location_clean", "cfs_clean", "staff_clean", "gender_clean", "age_group"]
 # Build only the multi-response datasets required by the active section. These
@@ -3717,28 +3697,31 @@ support_context = support_long.merge(filtered[ctx_cols], on="record_id", how="in
 game_context = game_long.merge(filtered[ctx_cols], on="record_id", how="inner") if needs_games and not filtered.empty else game_long.iloc[0:0]
 
 st.markdown(
-    f"<div class='record-status'>Showing {len(filtered):,} of {len(df):,} records | Date selected: {date_label}</div>",
+    f"<div class='record-status' role='status'>Showing {len(filtered):,} of {len(df):,} records · {html_lib.escape(date_label)}</div>",
     unsafe_allow_html=True,
 )
 
-active_filter_labels = []
+
+active_filter_chips = []
 if date_is_filtered:
-    active_filter_labels.append(f"Date: {date_label}")
-for label, values in [
-    ("Camp", selected_camp), ("Location", selected_location), ("CFS", selected_cfs),
-    ("Staff", selected_staff),
+    active_filter_chips.append((f"Date: {date_label}", ("filter_date_preset", "date_from_filter", "date_to_filter")))
+for label, values, column in [
+    ("Camp", selected_camp, "settlement_clean"), ("Location", selected_location, "location_clean"),
+    ("CFS", selected_cfs, "cfs_clean"), ("Staff", selected_staff, "staff_clean"),
 ]:
     if values:
         display_values = ", ".join(map(str, values[:2])) + (f" +{len(values) - 2}" if len(values) > 2 else "")
-        active_filter_labels.append(f"{label}: {display_values}")
-if active_filter_labels:
-    filter_chips = "".join(
-        f'<span style="display:inline-block;margin:0 .4rem .4rem 0;padding:.32rem .65rem;border-radius:999px;background:#eaf2ff;color:#172554;font-size:.82rem;font-weight:700;">{html_lib.escape(label)}</span>'
-        for label in active_filter_labels
-    )
-    st.markdown(f'<div aria-label="Active filters">{filter_chips}</div>', unsafe_allow_html=True)
+        active_filter_chips.append((f"{label}: {display_values}", (f"filter_values_{column}",)))
+if active_filter_chips:
+    with st.container(horizontal=True, gap="small", key="active_filter_chips"):
+        for position, (label, keys) in enumerate(active_filter_chips):
+            st.button(
+                label, key=f"remove_filter_chip_{position}", icon=":material/close:",
+                on_click=clear_filter_keys, args=keys, help=f"Remove filter — {label}",
+            )
+        st.button("Clear all filters", key="clear_all_filters_main", type="tertiary", on_click=reset_dashboard_filters)
 else:
-    st.caption("No additional filters applied · showing the full analysable dataset")
+    st.caption("No filters applied · showing the full analysable dataset")
 
 # A concise, filter-aware warning surfaces material data-quality issues without
 # changing any analytical section or excluding additional records.

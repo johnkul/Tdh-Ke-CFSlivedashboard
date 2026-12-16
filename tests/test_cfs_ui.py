@@ -60,5 +60,24 @@ class UITests(unittest.TestCase):
         self.assertFalse(at.exception)
         self.assertTrue(any("primary historical archive is missing" in w.value for w in at.warning))
 
+    def test_filter_panel_selection_and_reset(self):
+        at=AppTest.from_string(script(),default_timeout=30).run()
+        self.assertFalse(at.exception)
+        self.assertTrue(at.button(key="reset_all_filters").disabled)
+        camp=at.multiselect(key="filter_values_settlement_clean")
+        camp.set_value([camp.options[0].split(" · ")[0]]).run()
+        self.assertFalse(at.exception)
+        self.assertFalse(at.button(key="reset_all_filters").disabled)
+        at.button(key="remove_filter_chip_0").click().run()
+        self.assertFalse(at.exception)
+        self.assertEqual(at.multiselect(key="filter_values_settlement_clean").value,[])
+        self.assertTrue(at.button(key="reset_all_filters").disabled)
+        camp=at.multiselect(key="filter_values_settlement_clean")
+        camp.set_value([camp.options[0].split(" · ")[0]]).run()
+        at.button(key="reset_all_filters").click().run()
+        self.assertFalse(at.exception)
+        self.assertEqual(at.multiselect(key="filter_values_settlement_clean").value,[])
+        self.assertEqual(at.selectbox(key="dashboard_section").value,"Overview")
+
 
 if __name__=="__main__":unittest.main()
