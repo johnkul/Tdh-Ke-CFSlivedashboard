@@ -220,9 +220,9 @@ GENDER_ORDER = ["Girls", "Boys", "Intersex", "Transgender", "Intersex / Transgen
 TOP_N_OPTIONS = [5, 10, 15, 25]
 # Neighbouring colours differ in lightness as well as hue, so series stay
 # distinguishable for colour-blind readers and on greyscale printouts.
-CHART_COLORS = ["#1e3a8a", "#f59e0b", "#0891b2", "#be185d", "#64748b", "#65a30d", "#7c3aed", "#ea580c"]
+CHART_COLORS = ["#4338ca", "#f59e0b", "#0891b2", "#be185d", "#64748b", "#65a30d", "#7c3aed", "#ea580c"]
 GENDER_COLORS = {
-    "Boys": "#1e3a8a",
+    "Boys": "#4338ca",
     "Girls": "#f59e0b",
     "Transgender": "#64748b",
     "Intersex": "#0891b2",
@@ -2980,7 +2980,7 @@ def build_professional_table_html(
       <meta charset="utf-8" />
       <style>
         :root {{
-          --primary:#1d4ed8; --primary-dark:#172554; --border:#d9e2ef;
+          --primary:#4338ca; --primary-dark:#1e1b4b; --border:#dde0ee;
           --soft:#f8fafc; --text:#0f172a; --muted:#64748b;
         }}
         * {{ box-sizing:border-box; }}
@@ -2991,7 +2991,7 @@ def build_professional_table_html(
         }}
         .table-card-header {{
           display:flex; justify-content:space-between; align-items:center; gap:1rem;
-          padding:1rem 1.15rem; background:linear-gradient(135deg,#fff 0%,#eff6ff 100%);
+          padding:1rem 1.15rem; background:#fff;
           border-bottom:1px solid var(--border);
         }}
         .table-header-copy {{ min-width:0; }}
@@ -3005,14 +3005,14 @@ def build_professional_table_html(
         }}
         .table-download {{
           display:inline-flex; flex:0 0 auto; align-items:center; justify-content:center; gap:.38rem;
-          min-height:34px; padding:.42rem .72rem; color:#1e40af; background:#eff6ff;
-          border:1px solid #bfdbfe; border-radius:9px; font-size:.78rem; font-weight:850;
+          min-height:34px; padding:.42rem .72rem; color:#3730a3; background:#eef2ff;
+          border:1px solid #c7d2fe; border-radius:9px; font-size:.78rem; font-weight:850;
           line-height:1; text-decoration:none; transition:background .15s ease,border-color .15s ease,transform .15s ease;
         }}
         .table-download:hover {{
-          background:#dbeafe; border-color:#60a5fa; transform:translateY(-1px);
+          background:#e0e7ff; border-color:#818cf8; transform:translateY(-1px);
         }}
-        .table-download:focus-visible {{ outline:3px solid rgba(37,99,235,.24); outline-offset:2px; }}
+        .table-download:focus-visible {{ outline:3px solid rgba(79,70,229,.24); outline-offset:2px; }}
         .table-download-icon {{ font-size:1rem; line-height:1; }}
         .table-scroll {{ max-height:{scroll_height}px; overflow:auto; background:#fff; }}
         table {{ width:max-content; min-width:100%; table-layout:auto; border-collapse:separate; border-spacing:0; font-size:.86rem; line-height:1.35; }}
@@ -3024,28 +3024,28 @@ def build_professional_table_html(
         table.fit-table tbody td.first-col {{ min-width:0; }}
         thead th {{
           position:sticky; top:0; z-index:5; padding:11px 13px; text-align:left; white-space:nowrap;
-          color:#fff; font-weight:950; background:linear-gradient(180deg,#1e40af,#172554);
-          border-right:1px solid #1e3a8a; border-bottom:1px solid #1e3a8a;
+          color:#312e81; font-weight:950; background:#eef0fb;
+          border-right:1px solid #dfe2f7; border-bottom:2px solid #c7d2fe;
         }}
         thead th:first-child {{ left:0; z-index:7; }}
         tbody td {{
-          padding:10px 13px; border-right:1px solid #e5edf5; border-bottom:1px solid #e5edf5;
+          padding:10px 13px; border-right:1px solid #e6e8f2; border-bottom:1px solid #e6e8f2;
           color:#1f2937; vertical-align:middle; background:#fff; white-space:nowrap;
         }}
-        tbody tr.even-row td {{ background-color:#fbfdff; }}
-        tbody tr:hover td {{ background-color:#eff6ff !important; }}
+        tbody tr.even-row td {{ background-color:#fcfcff; }}
+        tbody tr:hover td {{ background-color:#eef2ff !important; }}
         tbody td.first-col {{
           position:sticky; left:0; z-index:2; min-width:max-content;
-          color:#172554; font-weight:850; background:#f8fafc; box-shadow:1px 0 0 #e5edf5;
+          color:#1e1b4b; font-weight:850; background:#f8fafc; box-shadow:1px 0 0 #e6e8f2;
         }}
-        tbody tr:hover td.first-col {{ background:#eaf2ff !important; }}
+        tbody tr:hover td.first-col {{ background:#eef2ff !important; }}
         td.num-cell {{ text-align:right; font-variant-numeric:tabular-nums; font-weight:750; }}
-        td.emphasis-col {{ color:#172554; font-weight:900; }}
+        td.emphasis-col {{ color:#1e1b4b; font-weight:900; }}
         tr.total-row td {{
           background:#eef2ff !important; color:#0f172a; font-weight:950;
-          border-top:2px solid #1d4ed8; border-bottom:2px solid #1d4ed8;
+          border-top:2px solid #4338ca; border-bottom:2px solid #4338ca;
         }}
-        tr.total-row td.first-col {{ background:#dbeafe !important; color:#172554; }}
+        tr.total-row td.first-col {{ background:#e0e7ff !important; color:#1e1b4b; }}
         @media (max-width:900px) {{
           .table-card-header {{ gap:.65rem; padding:.85rem .9rem; }}
           .table-download {{ width:34px; min-height:34px; padding:0; }}
@@ -3352,7 +3352,7 @@ def section_header(title: str, subtitle: Optional[str] = None) -> None:
 
 
 def metric_card(label, value, helper=None, tone="primary") -> None:
-    tone_map = {"primary": "#1d4ed8", "success": "#15803d", "warning": "#d97706", "danger": "#dc2626", "neutral": "#64748b"}
+    tone_map = {"primary": "#4338ca", "success": "#15803d", "warning": "#d97706", "danger": "#dc2626", "neutral": "#64748b"}
     border = tone_map.get(tone, tone_map["primary"])
     helper_html = f"<div class='metric-helper'>{helper}</div>" if helper else ""
     st.markdown(f"<div class='metric-card' style='border-top:4px solid {border};'><div class='metric-label'>{label}</div><div class='metric-value'>{value}</div>{helper_html}</div>", unsafe_allow_html=True)
@@ -3389,7 +3389,7 @@ SECTION_CATEGORY = {
 }
 
 SECTION_NAV_TONES = {
-    "Overview": ("#1d4ed8", "#dbeafe"),
+    "Overview": ("#4338ca", "#e0e7ff"),
     "Monthly Trends": ("#7c3aed", "#ede9fe"),
     "CPVs KPIs": ("#0e7490", "#cffafe"),
     "Demographics": ("#0f766e", "#ccfbf1"),
