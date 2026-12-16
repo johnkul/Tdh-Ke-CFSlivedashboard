@@ -1445,3 +1445,198 @@ section[data-testid="stSidebar"] .st-key-dashboard_section [data-baseweb="select
   background: #eef3ff !important;
   font-weight: 700;
 }
+
+/* ==========================================================================
+   Light and dark mode
+   Streamlit marks the app container with color-scheme: light or dark when the
+   user picks a theme (Settings > Theme). light-dark(light, dark) below picks
+   the matching colour, so these rules override the light-only values above.
+   Keep this block last in the file.
+   ========================================================================== */
+.stApp {
+  --c-bg: light-dark(#f3f6fb, #0e1117);
+  --c-surface: light-dark(#ffffff, #161b26);
+  --c-surface-2: light-dark(#f8fafc, #1e2636);
+  --c-border: light-dark(#d8dee8, #2d3748);
+  --c-border-strong: light-dark(#94a3b8, #475569);
+  --c-text: light-dark(#0f172a, #e2e8f0);
+  --c-muted: light-dark(#475569, #a3b1c6);
+  --c-heading: light-dark(#172554, #dbeafe);
+  --c-accent-soft: light-dark(#eef3ff, #1b2b4d);
+  --c-accent-text: light-dark(#1e3a8a, #bfdbfe);
+  --c-success-soft: light-dark(#ecfdf5, #0f2a1d);
+  --c-success-text: light-dark(#14532d, #86efac);
+  --c-warn-text: light-dark(#7a4b00, #fcd34d);
+
+  /* Variables the earlier rules already use. */
+  --tdh-text: var(--c-text);
+  --tdh-muted: var(--c-muted);
+  --tdh-border: var(--c-border);
+  --tdh-border-strong: var(--c-border-strong);
+  --tdh-surface: var(--c-surface);
+  --tdh-surface-soft: var(--c-surface-2);
+  --tdh-bg: var(--c-bg);
+
+  background: var(--c-bg) !important;
+  color: var(--c-text) !important;
+}
+
+/* Text */
+.stApp h1, .stApp h2, .stApp h3, .stApp h4,
+.section-heading, .section-intro-title, .table-title, .metric-value,
+.insight-value, .filter-panel-title, .filter-group-label, .footer-name,
+.footer-meta strong, .chip-label, .dashboard-section-nav-title {
+  color: var(--c-heading) !important;
+}
+
+.dashboard-title h1 { color: #ffffff !important; }
+.dashboard-title p { color: #dbeafe !important; }
+
+.metric-label, .insight-label, .metric-helper, .metric-helper span,
+.insight-helper, .section-subtitle, .section-intro-desc, .table-subtitle,
+.footer-tagline, .footer-meta, .chip-value, .source-line,
+.filter-result-card span, .filter-result-card small, .filter-meta,
+.dashboard-section-nav-help {
+  color: var(--c-muted) !important;
+}
+
+.source-flag { color: var(--c-warn-text) !important; }
+.filter-result-card b { color: var(--c-accent-text) !important; }
+
+/* Surfaces */
+.metric-card, .insight-card, .filter-chip, .table-card, .table-scroll,
+.app-footer, .footer-logo, .section-nav-shell {
+  background: var(--c-surface) !important;
+  border-color: var(--c-border) !important;
+}
+
+.table-card-header, .section-intro-card, .filter-meta {
+  background: var(--c-surface-2) !important;
+  border-color: var(--c-border) !important;
+}
+
+.section-intro-card { border-left-color: light-dark(#1d4ed8, #2f6feb) !important; }
+
+.section-intro-icon, .filter-result-card, .filter-group-title {
+  background: var(--c-accent-soft) !important;
+  border-color: var(--c-border) !important;
+}
+
+.filter-group-title { color: var(--c-accent-text) !important; }
+
+.record-status, .filter-all-note {
+  background: var(--c-success-soft) !important;
+  color: var(--c-success-text) !important;
+  border-color: light-dark(#bbf7d0, #166534) !important;
+}
+
+.filter-badge { background: light-dark(#e2e8f0, #2d3748); color: var(--c-text) !important; }
+.filter-badge.is-active { background: #1d4ed8; color: #ffffff !important; }
+
+/* Sidebar */
+section[data-testid="stSidebar"] {
+  background: light-dark(#ffffff, #111827) !important;
+  border-right-color: var(--c-border) !important;
+}
+
+section[data-testid="stSidebar"] h1, section[data-testid="stSidebar"] h2,
+section[data-testid="stSidebar"] h3, section[data-testid="stSidebar"] label,
+section[data-testid="stSidebar"] p, section[data-testid="stSidebar"] span,
+section[data-testid="stSidebar"] [data-testid="stWidgetLabel"] p {
+  color: var(--c-text) !important;
+}
+
+section[data-testid="stSidebar"] .stCaption,
+section[data-testid="stSidebar"] [data-testid="stCaptionContainer"],
+section[data-testid="stSidebar"] [data-testid="stCaptionContainer"] p,
+section[data-testid="stSidebar"] small {
+  color: var(--c-muted) !important;
+}
+
+section[data-testid="stSidebar"] [data-testid="stVerticalBlockBorderWrapper"],
+section[data-testid="stSidebar"] [data-testid="stExpander"],
+section[data-testid="stSidebar"] [data-testid="stExpander"] details > summary,
+section[data-testid="stSidebar"] [data-testid="stExpander"] details[open] > summary {
+  background: var(--c-surface) !important;
+  border-color: var(--c-border) !important;
+}
+
+section[data-testid="stSidebar"] [data-testid="stExpander"] details summary p,
+section[data-testid="stSidebar"] [data-testid="stExpander"] details summary span {
+  color: var(--c-text) !important;
+}
+
+/* Inputs and buttons */
+.stApp [data-baseweb="select"] > div,
+.stApp [data-baseweb="input"],
+.stApp [data-baseweb="base-input"],
+.stApp .stDateInput [data-baseweb="input"] {
+  background: var(--c-surface) !important;
+  border-color: var(--c-border-strong) !important;
+}
+
+.stApp [data-baseweb="select"] span,
+.stApp [data-baseweb="select"] input,
+.stApp [data-baseweb="input"] input {
+  color: var(--c-text) !important;
+}
+
+section[data-testid="stSidebar"] .stButton > button,
+section[data-testid="stSidebar"] .stButton button,
+.stApp button[data-baseweb="tab"],
+.main [data-testid="stPills"] button {
+  background: var(--c-surface) !important;
+  border-color: var(--c-border-strong) !important;
+  color: var(--c-text) !important;
+}
+
+section[data-testid="stSidebar"] .stButton button p { color: var(--c-text) !important; }
+
+section[data-testid="stSidebar"] .stButton button:hover {
+  background: var(--c-accent-soft) !important;
+}
+
+section[data-testid="stSidebar"] [data-testid="stButtonGroup"] [role="radio"] {
+  background: var(--c-surface) !important;
+  border-color: var(--c-border-strong) !important;
+  color: var(--c-text) !important;
+}
+
+section[data-testid="stSidebar"] [data-testid="stButtonGroup"] [role="radio"][aria-checked="true"],
+.stApp button[data-baseweb="tab"][aria-selected="true"] {
+  background: #1d4ed8 !important;
+  border-color: #1d4ed8 !important;
+  color: #ffffff !important;
+}
+
+section[data-testid="stSidebar"] .st-key-dashboard_section [data-baseweb="select"] > div {
+  background: var(--c-accent-soft) !important;
+  border-color: light-dark(#1d4ed8, #2f6feb) !important;
+}
+
+.st-key-active_filter_chips .stButton button {
+  background: var(--c-accent-soft) !important;
+  border-color: light-dark(#1d4ed8, #2f6feb) !important;
+  color: var(--c-accent-text) !important;
+}
+
+.st-key-active_filter_chips .stButton button p { color: var(--c-accent-text) !important; }
+.st-key-active_filter_chips .stButton button[kind="tertiary"] { background: transparent !important; border-color: transparent !important; }
+
+/* Tables rendered on the page itself */
+.dataframe td, .table-scroll td, table.tdh-pro-table td { color: var(--c-text) !important; }
+.dataframe tbody tr:nth-child(even) td,
+.table-scroll tbody tr:nth-child(even) td,
+table.tdh-pro-table tbody tr:nth-child(even) td { background: var(--c-surface-2) !important; }
+.table-scroll tbody th, table.tdh-pro-table tbody th {
+  background: var(--c-surface-2) !important;
+  color: var(--c-heading) !important;
+}
+div[data-testid="stDataFrame"] { background: var(--c-surface) !important; border-color: var(--c-border) !important; }
+
+/* Charts keep their white plot area in both modes, framed as a light card. */
+[data-testid="stPlotlyChart"] { border-color: var(--c-border) !important; }
+
+section[data-testid="stSidebar"] [data-testid="stMultiSelect"] {
+  background: transparent !important;
+}

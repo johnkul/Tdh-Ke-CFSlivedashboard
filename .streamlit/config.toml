@@ -1,5 +1,11 @@
-[theme]
-# Blue primary instead of Streamlit's default red: used for focus rings,
-# selected options and sliders. 6.7:1 contrast with white text.
+# Separate light and dark themes, so the Settings > Theme switch works.
+# A single [theme] textColor forced dark text onto the dark background.
+
+[theme.light]
+# Blue primary: focus rings, selected options. 6.7:1 with white text.
 primaryColor = "#1D4ED8"
 textColor = "#0F172A"
+
+[theme.dark]
+# Lighter blue for dark backgrounds: 4.6:1 with white text, 4.1:1 on the page.
+primaryColor = "#2F6FEB"
