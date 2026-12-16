@@ -1166,17 +1166,80 @@ def norm_text(value) -> str:
 def smart_title(value) -> str:
     if pd.isna(value) or str(value).strip() == "":
         return MISSING
-    text = re.sub(r"\s+", " ", str(value).strip())
+    # Kobo sends choice codes (visual_impairment); archives hold labels
+    # (Visual impairment). Underscores read as spaces, and stray separators
+    # at either end are dropped, so both become "Visual Impairment".
+    text = re.sub(r"\s+", " ", str(value).replace("_", " ")).strip().strip(",;:./-").strip()
+    if not text:
+        return MISSING
     parts = []
     for token in text.split():
-        key = token.lower()
+        lead = re.match(r"^[^A-Za-z0-9]*", token).group(0)
+        core = token[len(lead):]
+        key = core.lower()
         if key in UPPER_TOKENS:
-            parts.append("DRS" if key == "dras" else token.upper())
+            core = "DRS" if key == "dras" else core.upper()
         elif key in LOWER_TOKENS:
-            parts.append(key)
+            core = key
         else:
-            parts.append(token.capitalize())
+            core = core.capitalize()
+        parts.append(lead + core)
     return " ".join(parts)
+
+
+def label_variant_choice(variants: Dict[str, int]) -> str:
+    """Pick one display label among spellings that differ only in case,
+    underscores or punctuation: clean forms first, then the most common."""
+    return min(
+        variants,
+        key=lambda label: (
+            "_" in label,
+            not label[:1].isalnum(),
+            -variants[label],
+            sum(not ch.isalnum() and ch != " " for ch in label),
+            label,
+        ),
+    )
+
+
+def unify_label_variants(series: pd.Series) -> pd.Series:
+    """Map every spelling variant of a label onto one display version."""
+    counts = series.dropna().astype(str).value_counts()
+    groups: Dict[str, Dict[str, int]] = {}
+    for label, count in counts.items():
+        if label in {MISSING, REVIEW}:
+            continue
+        key = norm_text(label)
+        if key:
+            groups.setdefault(key, {})[label] = int(count)
+    mapping = {}
+    for variants in groups.values():
+        if len(variants) > 1:
+            chosen = label_variant_choice(variants)
+            mapping.update({label: chosen for label in variants if label != chosen})
+    return series.replace(mapping) if mapping else series
+
+
+DISPLAY_LABEL_COLUMNS = (
+    "disability_type_display", "external_referral_agency_clean", "referral_destination_grouped",
+    "settlement_clean", "location_clean", "cfs_clean", "staff_clean",
+)
+
+
+def harmonise_display_labels(df, issue_long, support_long, game_long):
+    """One display version per category in records and in the issue, support
+    and game tables, so a value never splits into two rows or bars."""
+    for column in DISPLAY_LABEL_COLUMNS:
+        if column in df.columns:
+            df[column] = unify_label_variants(df[column])
+    frames = []
+    for frame, column in ((issue_long, "issue_clean"), (support_long, "support_clean"), (game_long, "game_clean")):
+        if column in frame.columns:
+            unified = unify_label_variants(frame[column])
+            if not unified.equals(frame[column]):
+                frame = frame.assign(**{column: unified}).drop_duplicates()
+        frames.append(frame)
+    return (df, *frames)
 
 
 def build_lookup(mapping: dict) -> dict:
@@ -2057,6 +2120,7 @@ def prepare_data(raw_df: pd.DataFrame) -> Tuple[pd.DataFrame, pd.DataFrame, pd.D
                 game_rows.append({"record_id": record_id, "game_clean": label})
     game_long = pd.DataFrame(game_rows).drop_duplicates().reset_index(drop=True) if game_rows else pd.DataFrame(columns=["record_id", "game_clean"])
 
+    df, issue_long, support_long, game_long = harmonise_display_labels(df, issue_long, support_long, game_long)
     issues_combined = issue_long.groupby("record_id")["issue_clean"].apply(lambda x: "; ".join(sorted(set(x)))).rename("issues_combined")
     support_combined = support_long.groupby("record_id")["support_clean"].apply(lambda x: "; ".join(sorted(set(x)))).rename("support_combined")
     games_combined = game_long.groupby("record_id")["game_clean"].apply(lambda x: "; ".join(sorted(set(x)))).rename("games_combined")
@@ -3541,6 +3605,8 @@ def load_combined_dashboard(base_url, asset_uid, token, signatures, archive_time
     # Preserve prepare_data's numeric record_id and all four related tables.
     df, issues, supports, games = prepare_data(combined)
     df = finalize_dashboard_records(df)
+    # Locations and sites are re-derived above, so unify their labels again.
+    df, issues, supports, games = harmonise_display_labels(df, issues, supports, games)
     for long_frame in (issues, supports, games):
         for field in PUBLIC_SOURCE_FIELDS:
             long_frame[field] = long_frame["record_id"].map(df.set_index("record_id")[field])
