@@ -256,4 +256,44 @@ class LabelHarmonisationTests(unittest.TestCase):
         self.assertEqual(sorted(issues["issue_clean"]),["Food","Shelter"])
 
 
+class DisabilityGroupingTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app=dashboard_definitions()
+
+    def test_form_choices_keep_their_category(self):
+        clean=self.app["clean_disability_type"]
+        for choice,expected in [
+            ("Physical Disability","Physical Disability"),("Hearing Impairment","Hearing Impairment"),
+            ("Speech Difficulty","Speech Difficulty"),("Visual Impairment","Visual Impairment"),("Albinism","Albinism"),
+            ("Chronic illnesses (any disease that is dependent on medicines e.g. diabetes, blood pressure etc.)","Chronic illnesses"),
+            ("Neurological impairments (ADHD, Bipolar, Autism, Intellectual Impairment, Dyslexia (learning disability) etc).","Neurological impairments"),
+            ("Downsyndrome (children with delayed milestones, e.g. short neck, flatten facial profiles, upward slanting eyes etc)","Down syndrome"),
+        ]:
+            self.assertEqual(clean(choice),expected,choice)
+
+    def test_written_answers_are_grouped_by_keyword(self):
+        clean=self.app["clean_disability_type"]
+        review=self.app["DISABILITY_REVIEW"]
+        for answer,expected in [
+            ("Mental Disability","Neurological impairments"),("Mental Health Problem","Neurological impairments"),
+            ("Mental issues","Neurological impairments"),("Mentally torture","Neurological impairments"),
+            ("mentaly disturbed","Neurological impairments"),("Epileptic","Neurological impairments"),
+            ("Eyes problem","Visual Impairment"),("Difficult talking","Speech Difficulty"),
+            ("deaf","Hearing Impairment"),("Lame leg","Physical Disability"),
+            ("Card saparetion",review),("Other",review),
+        ]:
+            self.assertEqual(clean(answer),expected,answer)
+        self.assertEqual(clean("early"),review)
+
+    def test_review_table_lists_written_answers_needing_review_first(self):
+        df=pd.DataFrame({"disability_type":["Other","Other","Other","Physical Disability"],
+                         "disability_type_source":["Mental issues","Card saparetion","Mental issues","Physical Disability"]})
+        df["disability_type_display"]=df["disability_type_source"].map(self.app["clean_disability_type"])
+        table=self.app["disability_written_answers"](df)
+        self.assertEqual(table["Written answer"].tolist(),["Card Saparetion","Mental Issues"])
+        self.assertEqual(table["Grouped as"].tolist(),[self.app["DISABILITY_REVIEW"],"Neurological impairments"])
+        self.assertEqual(table["Records"].tolist(),[1,2])
+
+
 if __name__=="__main__":unittest.main()

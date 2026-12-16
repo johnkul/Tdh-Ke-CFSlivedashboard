@@ -26,7 +26,7 @@ import re
 import time
 import json
 from datetime import datetime, timezone
-from difflib import SequenceMatcher
+from difflib import SequenceMatcher, get_close_matches
 from io import BytesIO
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Set, Tuple
@@ -1610,18 +1610,99 @@ def clean_cfs(value) -> str:
     return " ".join(parts)
 
 
+DISABILITY_REVIEW = "Other (needs review)"
+
+# Written-in "Other" answers are grouped onto the form's own categories by
+# keyword. Order matters: the first category with a matching word wins, and
+# the long form choice texts (Down syndrome mentions "eyes", Neurological
+# mentions "learning disability") are matched before the body-part words.
+# A keyword matches a whole word or the start of one ("mental" matches
+# "mentally"); words of 3 letters or fewer must match exactly ("ear" does not
+# match "early"). To regroup an answer, add a word to the right list.
+DISABILITY_KEYWORDS = (
+    ("Down syndrome", ("downsyndrome", "down syndrome", "trisomy")),
+    ("Neurological impairments", (
+        "neurological", "adhd", "autism", "autistic", "bipolar", "dyslexia", "intellectual", "learning",
+        "mental", "psychiatric", "psychological", "psychosocial", "psycho", "trauma", "torture",
+        "epilepsy", "epileptic", "seizure", "convulsion", "hyperactive", "slow learner",
+    )),
+    ("Chronic illnesses", (
+        "chronic", "diabetes", "diabetic", "blood pressure", "hypertension", "asthma", "sickle",
+        "hiv", "heart", "kidney", "cancer", "tuberculosis",
+    )),
+    ("Albinism", ("albinism", "albino")),
+    ("Visual Impairment", ("visual", "vision", "eye", "eyes", "blind", "sight")),
+    ("Hearing Impairment", ("hearing", "deaf", "ear", "ears")),
+    ("Speech Difficulty", ("speech", "speak", "talk", "mute", "dumb", "stammer", "stutter")),
+    ("Physical Disability", (
+        "physical", "leg", "legs", "arm", "arms", "hand", "limb", "walk", "lame", "cripple", "paraly",
+        "polio", "amputee", "amputat", "wheelchair", "mobility", "cerebral palsy", "spine", "spinal",
+    )),
+)
+DISABILITY_FUZZY_WORDS = {
+    word: category
+    for category, words in DISABILITY_KEYWORDS
+    for word in words
+    if " " not in word and len(word) >= 5
+}
+
+
+def disability_keyword_category(key: str) -> Optional[str]:
+    """Category for a normalised answer, or None when no keyword fits."""
+    tokens = key.split()
+    padded = f" {key} "
+    for category, words in DISABILITY_KEYWORDS:
+        for word in words:
+            if " " in word:
+                if f" {word} " in padded:
+                    return category
+            elif len(word) <= 3:
+                if word in tokens:
+                    return category
+            elif any(token.startswith(word) for token in tokens):
+                return category
+    # Misspellings such as "mentaly", "epilepcy" or "visaul".
+    for token in tokens:
+        if len(token) >= 5:
+            close = get_close_matches(token, DISABILITY_FUZZY_WORDS, n=1, cutoff=0.8)
+            if close:
+                return DISABILITY_FUZZY_WORDS[close[0]]
+    return None
+
+
 @memoize_scalar
 def clean_disability_type(value) -> str:
     key = norm_text(value)
     if not key:
         return MISSING
-    if "down" in key and "syndrome" in key:
-        return "Down syndrome"
-    if any(word in key for word in ["neurological", "adhd", "autism", "dyslexia"]):
-        return "Neurological impairments"
-    if any(word in key for word in ["chronic", "diabetes", "blood pressure"]):
-        return "Chronic illnesses"
-    return smart_title(value)
+    if key in {"other", "others", "specify other"}:
+        return DISABILITY_REVIEW
+    return disability_keyword_category(key) or DISABILITY_REVIEW
+
+
+def disability_written_answers(data: pd.DataFrame) -> pd.DataFrame:
+    """Written-in disability answers and the category each was grouped into."""
+    columns = ["Written answer", "Grouped as", "Records"]
+    needed = {"disability_type", "disability_type_source", "disability_type_display"}
+    if data.empty or not needed.issubset(data.columns):
+        return pd.DataFrame(columns=columns)
+    written = data[data["disability_type"].map(norm_text).isin({"", "other", "others", "specify other"})]
+    written = written[written["disability_type_display"].astype(str).ne(MISSING)]
+    written = written[written["disability_type_source"].map(nonmissing_value).astype(bool)]
+    if written.empty:
+        return pd.DataFrame(columns=columns)
+    out = (
+        pd.DataFrame({
+            "Written answer": written["disability_type_source"].map(smart_title),
+            "Grouped as": written["disability_type_display"].astype(str),
+        })
+        .value_counts()
+        .reset_index(name="Records")
+    )
+    # Answers needing review first, then the largest groups.
+    out["_review"] = out["Grouped as"].ne(DISABILITY_REVIEW)
+    out = out.sort_values(["_review", "Records", "Written answer"], ascending=[True, False, True])
+    return out.drop(columns="_review").reset_index(drop=True)
 
 
 @memoize_scalar
@@ -4686,6 +4767,14 @@ elif section == "Data Quality":
         conflicts = df.loc[df["submission_conflict"].fillna(False).astype(bool), conflict_columns]
         st.caption(f"{len(conflicts):,} retained eligible rows need source reconciliation.")
         st.dataframe(conflicts, hide_index=True, width="stretch")
+
+    st.markdown("#### Written-in Disability Answers")
+    st.caption(
+        "Answers typed under 'Other' are grouped onto the form's categories by keyword "
+        "(for example 'Mentally torture' → Neurological impairments, 'Eyes problem' → Visual Impairment). "
+        f"Answers that match no category are counted as '{DISABILITY_REVIEW}' and listed first."
+    )
+    render_table(disability_written_answers(filtered), "Written-in Disability Answers", "disability_written")
 
     st.markdown("#### Analysis Schema Readiness")
     st.caption("This checks whether the transformed analysis-column structure required by the dashboard is present after raw-to-analysis column harmonisation.")
