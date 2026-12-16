@@ -230,4 +230,30 @@ class PipelineTests(unittest.TestCase):
                 self.app["combined_session_snapshot"](("server","other","token"),(),"UTC",1,True)
 
 
+class LabelHarmonisationTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app=dashboard_definitions()
+
+    def test_kobo_codes_and_archive_labels_share_one_display_label(self):
+        title=self.app["smart_title"]
+        self.assertEqual(title("visual_impairment"),"Visual Impairment")
+        self.assertEqual(title("Visual_impairment"),"Visual Impairment")
+        self.assertEqual(title("Visual impairment"),"Visual Impairment")
+        self.assertEqual(title(",kenya Red Cross"),"Kenya Red Cross")
+        self.assertEqual(self.app["clean_disability_type"]("visual_impairment"),"Visual Impairment")
+
+    def test_spelling_variants_merge_in_records_and_long_tables(self):
+        df=pd.DataFrame({"record_id":[1,2,3],
+                         "disability_type_display":["Visual_impairment","Visual Impairment","Visual Impairment"],
+                         "external_referral_agency_clean":["LWF /Dra HI","LWF Dra HI","LWF Dra HI"]})
+        issues=pd.DataFrame({"record_id":[1,1,2],"issue_clean":["Food","food","Shelter"]})
+        empty=pd.DataFrame(columns=["record_id","support_clean"])
+        games=pd.DataFrame(columns=["record_id","game_clean"])
+        df,issues,_,_=self.app["harmonise_display_labels"](df,issues,empty,games)
+        self.assertEqual(set(df["disability_type_display"]),{"Visual Impairment"})
+        self.assertEqual(set(df["external_referral_agency_clean"]),{"LWF Dra HI"})
+        self.assertEqual(sorted(issues["issue_clean"]),["Food","Shelter"])
+
+
 if __name__=="__main__":unittest.main()
