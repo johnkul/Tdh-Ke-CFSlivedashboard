@@ -1304,6 +1304,7 @@ def clean_first_visit(value) -> str:
     return MISSING
 
 
+@memoize_scalar
 def nonmissing_value(value) -> bool:
     if pd.isna(value):
         return False
@@ -1366,10 +1367,15 @@ def repair_first_visit_columns(data: pd.DataFrame) -> pd.DataFrame:
     if not candidate_cols:
         return out
 
-    def row_source(row):
-        return combine_first_visit_source(row, candidate_cols)
-
-    source = out.apply(row_source, axis=1)
+    # First usable value across the candidate columns, column by column: the
+    # same result as checking each row in turn, without a row-wise apply.
+    source = pd.Series([None] * len(out), index=out.index, dtype=object)
+    found = pd.Series(False, index=out.index)
+    for col in candidate_cols:
+        usable = out[col].map(nonmissing_value).astype(bool) & ~found
+        if usable.any():
+            source[usable] = out.loc[usable, col]
+            found |= usable
     cleaned = source.map(yes_no)
     unresolved = cleaned.eq(MISSING) & source.map(nonmissing_value)
     if unresolved.any():
@@ -2245,14 +2251,15 @@ def remove_missing_dimension_values(data: pd.DataFrame, columns: List[str]) -> p
     """
     if data.empty:
         return data
-    out = data.copy()
+    # One combined mask: the same rows the step-by-step filters kept, without
+    # copying the whole frame four times per column.
+    keep = pd.Series(True, index=data.index)
     for col in columns:
-        if col in out.columns:
-            out = out[out[col].notna()]
-            out = out[out[col].astype(str).str.strip().ne("")]
-            out = out[out[col].astype(str).ne(MISSING)]
-            out = out[out[col].astype(str).ne(REVIEW)]
-    return out
+        if col in data.columns:
+            values = data[col]
+            text = values.astype(str)
+            keep &= values.notna() & text.str.strip().ne("") & text.ne(MISSING) & text.ne(REVIEW)
+    return data[keep.to_numpy()]
 
 
 def drop_empty_missing_axes(table: pd.DataFrame) -> pd.DataFrame:
@@ -2283,7 +2290,7 @@ def drop_empty_missing_axes(table: pd.DataFrame) -> pd.DataFrame:
 def count_table(data: pd.DataFrame, columns: List[str], order_col: Optional[str] = None) -> pd.DataFrame:
     if data.empty or not all(c in data.columns for c in columns):
         return pd.DataFrame(columns=columns + ["Count"])
-    clean = remove_missing_dimension_values(data, columns)
+    clean = remove_missing_dimension_values(data[list(dict.fromkeys(columns))], columns)
     if clean.empty:
         return pd.DataFrame(columns=columns + ["Count"])
     out = clean.groupby(columns, observed=True).size().reset_index(name="Count")
@@ -2349,7 +2356,8 @@ def table_with_total(data: pd.DataFrame, index: List[str], columns: Optional[Lis
     if not all(c in data.columns for c in group_cols):
         return pd.DataFrame()
 
-    clean = remove_missing_dimension_values(data, group_cols)
+    needed = [c for c in dict.fromkeys(group_cols + [value_col]) if c in data.columns]
+    clean = remove_missing_dimension_values(data[needed], group_cols)
     if clean.empty:
         return pd.DataFrame()
 
@@ -2770,14 +2778,13 @@ def topic_slug(title: str) -> str:
 
 
 def topic_header(title: str, *args, default_view: str = "Chart", **kwargs) -> None:
-    """Start a topic: draw its heading and reserve a slot for the view switch."""
+    """Start a topic: draw its heading; its tables and charts follow."""
     global _active_topic
     finish_topic()
     st.subheader(title, *args, **kwargs)
     _active_topic = {
         "key": f"topic_view_{topic_slug(title)}",
         "default": default_view,
-        "control": st.empty(),
         "tables": [],
         "charts": [],
     }
@@ -2789,27 +2796,25 @@ def finish_topic() -> None:
     topic, _active_topic = _active_topic, None
     if topic is None:
         return
-    view = "Table"
     if topic["charts"] and topic["tables"]:
-        if topic["key"] not in st.session_state:
-            st.session_state[topic["key"]] = topic["default"]
-        choice = topic["control"].segmented_control(
-            "Show as",
-            TOPIC_VIEWS,
-            key=topic["key"],
-            label_visibility="collapsed",
-            help="Switch between the chart and the table behind it. The table has the exact counts and a CSV download.",
+        # Tabs switch in the browser without a rerun, so moving between the
+        # chart and the table is instant. They sit where the first chart was
+        # drawn, below any ranking controls that shape the chart.
+        chart_tab, table_tab = topic["charts"][0][0].container().tabs(
+            TOPIC_VIEWS, default=topic["default"], key=topic["key"]
         )
-        view = choice or topic["default"]
-    elif topic["charts"]:
-        view = "Chart"
-    if view == "Chart" or not topic["tables"]:
-        for slot, fig in topic["charts"]:
-            slot.plotly_chart(fig, width="stretch", config=CHART_CONFIG)
-    if view == "Table" or not topic["charts"]:
-        for slot, args in topic["tables"]:
-            with slot.container():
+        with chart_tab:
+            for _, fig in topic["charts"]:
+                st.plotly_chart(fig, width="stretch", config=CHART_CONFIG)
+        with table_tab:
+            for _, args in topic["tables"]:
                 draw_table(*args)
+        return
+    for slot, fig in topic["charts"]:
+        slot.plotly_chart(fig, width="stretch", config=CHART_CONFIG)
+    for slot, args in topic["tables"]:
+        with slot.container():
+            draw_table(*args)
 
 
 def draw_table(table: pd.DataFrame, title: str, precision: int = 0) -> None:
@@ -3510,6 +3515,12 @@ def build_table_driven_narrative(
     return "\n\n".join(f"**{heading}.** {text.strip()}" for heading, text in blocks)
 
 
+@st.cache_data(show_spinner=False, max_entries=2)
+def cached_schema_readiness(fingerprint: str, raw_rows: int, rows: int, columns: tuple, _data: pd.DataFrame) -> pd.DataFrame:
+    """Uses the full dataset, so it only changes when the data does."""
+    return schema_readiness_table(_data)
+
+
 def schema_readiness_table(data: pd.DataFrame) -> pd.DataFrame:
     rows = []
     for col in CORE_ANALYSIS_COLUMNS:
@@ -3584,7 +3595,7 @@ def clear_value_caches() -> None:
     for function in (norm_text, smart_title, yes_no, clean_first_visit, clean_gender, clean_staff,
                      clean_issue_other, clean_referral_destination, clean_location, clean_settlement,
                      clean_cfs, clean_disability_type, is_game_placeholder, clean_game_label,
-                     _issue_labels_cached, source_blank, source_comparable):
+                     _issue_labels_cached, nonmissing_value, source_blank, source_comparable):
         function.cache_clear()
     _game_labels_cached.cache_clear()
 
@@ -4678,7 +4689,11 @@ elif section == "Data Quality":
 
     st.markdown("#### Analysis Schema Readiness")
     st.caption("This checks whether the transformed analysis-column structure required by the dashboard is present after raw-to-analysis column harmonisation.")
-    render_table(schema_readiness_table(df), "Analysis Schema Readiness", "schema_readiness")
+    readiness = (
+        cached_schema_readiness(source_fingerprint, raw_count, len(df), tuple(map(str, df.columns)), df)
+        if source_fingerprint else schema_readiness_table(df)
+    )
+    render_table(readiness, "Analysis Schema Readiness", "schema_readiness")
     schema_extras = list(df.attrs.get("unmapped_source_columns", []))
     st.caption(f"Schema contract: {SCHEMA_CONTRACT_VERSION}")
     if schema_extras:
