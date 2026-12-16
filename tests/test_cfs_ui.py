@@ -46,16 +46,15 @@ class UITests(unittest.TestCase):
                 at.selectbox(key="dashboard_section").set_value(section).run()
                 self.assertFalse(at.exception)
 
-    def test_topic_switch_shows_chart_or_table(self):
+    def test_topic_chart_and_table_are_tabs(self):
         at=AppTest.from_string(script(),default_timeout=30).run()
-        key="topic_view_coverage_camp_records_by_gender"
-        self.assertEqual(at.button_group(key=key).value,"Chart")
-        self.assertEqual(len(at.get("plotly_chart")),3)
-        self.assertEqual(len(at.get("iframe")),0)
-        at.button_group(key=key).set_value("Table").run()
         self.assertFalse(at.exception)
-        self.assertEqual(len(at.get("plotly_chart")),2)
-        self.assertEqual(len(at.get("iframe")),1)
+        labels=[tab.label for tab in at.tabs]
+        self.assertEqual(labels.count("Chart"),3)
+        self.assertEqual(labels.count("Table"),3)
+        # Both views are drawn up front, so switching needs no rerun.
+        self.assertEqual(len(at.get("plotly_chart")),3)
+        self.assertEqual(len(at.get("iframe")),3)
 
     def test_failed_initial_live_load_requires_explicit_archive_choice(self):
         at=AppTest.from_string(script(live=True,fail=True),default_timeout=30).run()
