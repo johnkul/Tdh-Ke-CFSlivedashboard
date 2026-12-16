@@ -323,4 +323,36 @@ class MultiResponseProfileTests(unittest.TestCase):
         self.assertTrue(pd.isna(together.loc["Food","Food"]))
 
 
+class AgencyGroupingTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app=dashboard_definitions()
+
+    def test_spelling_variants_share_one_partner_name(self):
+        clean=self.app["clean_referral_agency"]
+        for answer,expected in [
+            ("Dras","DRS"),("DrA","DRS"),("Dr's","DRS"),("drs","DRS"),
+            ("Unhcr","UNHCR"),("UNCHR","UNHCR"),("UHCR","UNHCR"),("Un","UNHCR"),
+            ("Lwfl","LWF"),("Lwf for registration","LWF"),("H I","HI"),("Humanity and inclusion","HI"),
+            ("Kenya red Cross","KRCS"),(",Kenya Red cross","KRCS"),("KRC hospital","KRCS"),("KRc","KRCS"),
+            ("Save Children","Save the Children"),("Save the children school","Save the Children"),
+            ("Peace wind Japan","PWJ"),("O I M shelter list","IOM"),("Irc","IRC"),("NRC for school","NRC"),
+        ]:
+            self.assertEqual(clean(answer),expected,answer)
+
+    def test_several_partners_become_one_ordered_combination(self):
+        clean=self.app["clean_referral_agency"]
+        for answer in ("Unhcr and Dras","Dras and Unhcr","Dras/UNHCR","Unhcr/Dras","UNHCR / DRS"):
+            self.assertEqual(clean(answer),"DRS + UNHCR",answer)
+        self.assertEqual(clean("Lwf /dra hi"),"DRS + LWF + HI")
+        self.assertEqual(clean("Police / KRCS"),"KRCS + Police")
+
+    def test_unknown_and_unmatched_answers(self):
+        clean=self.app["clean_referral_agency"]
+        self.assertEqual(clean("000"),"Unknown")
+        self.assertEqual(clean(""),self.app["MISSING"])
+        self.assertEqual(clean("Alp"),self.app["AGENCY_REVIEW"])
+        self.assertEqual(self.app["agency_partners"]("Rck tdhb"),(("RCK",),("tdhb",)))
+
+
 if __name__=="__main__":unittest.main()
