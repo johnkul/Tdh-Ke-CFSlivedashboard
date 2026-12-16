@@ -1642,3 +1642,20 @@ div[data-testid="stDataFrame"] { background: var(--c-surface) !important; border
 section[data-testid="stSidebar"] [data-testid="stMultiSelect"] {
   background: transparent !important;
 }
+
+/* Chart | Table switch on each topic: clear selected state, 40px targets. */
+[class*="st-key-topic_view_"] [role="radio"] {
+  min-height: 40px !important;
+  padding: .3rem 1rem !important;
+  font-weight: 600 !important;
+}
+
+[class*="st-key-topic_view_"] [role="radio"][aria-checked="true"] {
+  background: light-dark(#1d4ed8, #2f6feb) !important;
+  border-color: light-dark(#1d4ed8, #2f6feb) !important;
+  color: #ffffff !important;
+}
+
+[class*="st-key-topic_view_"] [role="radio"][aria-checked="true"] p {
+  color: #ffffff !important;
+}

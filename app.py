@@ -214,7 +214,39 @@ AGE_GROUP_ORDER = [
 YES_NO_ORDER = ["Yes", "No", MISSING]
 GENDER_ORDER = ["Girls", "Boys", "Intersex", "Transgender", "Intersex / Transgender", "Non-binary", "Other / self-described", MISSING]
 TOP_N_OPTIONS = [5, 10, 15, 25]
-CHART_COLORS = ["#1d4ed8", "#16a34a", "#f97316", "#dc2626", "#7c3aed", "#0891b2", "#be123c", "#4338ca"]
+# Neighbouring colours differ in lightness as well as hue, so series stay
+# distinguishable for colour-blind readers and on greyscale printouts.
+CHART_COLORS = ["#1e3a8a", "#f59e0b", "#0891b2", "#be185d", "#64748b", "#65a30d", "#7c3aed", "#ea580c"]
+GENDER_COLORS = {
+    "Boys": "#1e3a8a",
+    "Girls": "#f59e0b",
+    "Transgender": "#64748b",
+    "Intersex": "#0891b2",
+    "Intersex / Transgender": "#64748b",
+    "Non-binary": "#7c3aed",
+    "Other / self-described": "#be185d",
+    MISSING: "#cbd5e1",
+}
+# Plain-language names for analysis columns shown on chart axes and legends.
+CHART_LABELS = {
+    "settlement_clean": "Camp",
+    "location_clean": "Specific location",
+    "cfs_clean": "CFS / site",
+    "staff_clean": "Staff / CPV",
+    "gender_clean": "Gender",
+    "age_group": "Age group",
+    "issue_clean": "Issue",
+    "support_clean": "Support offered",
+    "game_clean": "Game / activity",
+    "visit_type": "Visit type",
+    "disability_status_clean": "Disability status",
+    "disability_type_clean": "Type of disability",
+    "referral_destination_grouped": "Referral destination",
+    "external_referral_agency_clean": "Referral agency",
+    "Count": "Records",
+}
+# Only the PNG download is kept on chart toolbars; zoom, pan and select add clutter.
+CHART_CONFIG = {"displaylogo": False, "modeBarButtons": [["toImage"]], "responsive": True}
 
 # Direct and indirect identifiers must never be included in ordinary dashboard
 # downloads. Keep them in the prepared frame only for controlled internal data
@@ -2617,15 +2649,85 @@ def build_professional_table_html(
     return html_doc, height
 
 
-def render_table(table: pd.DataFrame, title: str, key: str, precision: int = 0) -> None:
-    if table.empty:
-        st.info("No records available for this table.")
-        return
+# -----------------------------------------------------------------------------
+# Topic cards: each subheader in a section owns its tables and charts. When a
+# topic has both, a Chart | Table switch shows one at a time instead of
+# stacking the same numbers twice. Tables and charts are drawn into
+# placeholders at their usual place and filled once the topic is complete.
+# -----------------------------------------------------------------------------
+TOPIC_VIEWS = ["Chart", "Table"]
+_active_topic: Optional[Dict] = None
 
+
+def topic_slug(title: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "_", str(title).lower()).strip("_")[:60] or "topic"
+
+
+def topic_header(title: str, *args, default_view: str = "Chart", **kwargs) -> None:
+    """Start a topic: draw its heading and reserve a slot for the view switch."""
+    global _active_topic
+    finish_topic()
+    st.subheader(title, *args, **kwargs)
+    _active_topic = {
+        "key": f"topic_view_{topic_slug(title)}",
+        "default": default_view,
+        "control": st.empty(),
+        "tables": [],
+        "charts": [],
+    }
+
+
+def finish_topic() -> None:
+    """Fill the current topic's placeholders according to its Chart | Table switch."""
+    global _active_topic
+    topic, _active_topic = _active_topic, None
+    if topic is None:
+        return
+    view = "Table"
+    if topic["charts"] and topic["tables"]:
+        if topic["key"] not in st.session_state:
+            st.session_state[topic["key"]] = topic["default"]
+        choice = topic["control"].segmented_control(
+            "Show as",
+            TOPIC_VIEWS,
+            key=topic["key"],
+            label_visibility="collapsed",
+            help="Switch between the chart and the table behind it. The table has the exact counts and a CSV download.",
+        )
+        view = choice or topic["default"]
+    elif topic["charts"]:
+        view = "Chart"
+    if view == "Chart" or not topic["tables"]:
+        for slot, fig in topic["charts"]:
+            slot.plotly_chart(fig, width="stretch", config=CHART_CONFIG)
+    if view == "Table" or not topic["charts"]:
+        for slot, args in topic["tables"]:
+            with slot.container():
+                draw_table(*args)
+
+
+def draw_table(table: pd.DataFrame, title: str, precision: int = 0) -> None:
     _, _, html_doc, height, _ = cached_table_assets(
         table, title, precision, TABLE_RENDER_CACHE_VERSION
     )
     components.html(html_doc, height=height, scrolling=False)
+
+
+def show_chart(fig) -> None:
+    if _active_topic is not None:
+        _active_topic["charts"].append((st.empty(), fig))
+    else:
+        st.plotly_chart(fig, width="stretch", config=CHART_CONFIG)
+
+
+def render_table(table: pd.DataFrame, title: str, key: str, precision: int = 0) -> None:
+    if table.empty:
+        st.info("No records available for this table.")
+        return
+    if _active_topic is not None:
+        _active_topic["tables"].append((st.empty(), (table, title, precision)))
+    else:
+        draw_table(table, title, precision)
 
 
 @st.cache_data(show_spinner=False, max_entries=128)
@@ -2682,47 +2784,76 @@ def bar_chart(data: pd.DataFrame, x: str, y: str, color: Optional[str] = None, t
         orientation="h" if horizontal else "v",
         title=title,
         color_discrete_sequence=CHART_COLORS,
+        color_discrete_map=GENDER_COLORS if color == "gender_clean" else None,
         category_orders=category_orders or {},
+        labels=chart_labels(data),
     )
-    fig.update_traces(texttemplate="%{text:,}", textposition="outside", cliponaxis=False)
-    fig.update_layout(
-        height=height,
-        margin=dict(l=12, r=30, t=58, b=24),
-        plot_bgcolor="white",
-        paper_bgcolor="white",
-        legend_title_text="",
-        title_font=dict(size=18, color="#172554"),
-        font=dict(size=13, color="#111827"),
-    )
-    fig.update_xaxes(showgrid=True, gridcolor="#e9eef5", zeroline=False)
-    fig.update_yaxes(showgrid=False, zeroline=False)
+    # Stacked bars carry their numbers inside each segment; single bars outside.
+    fig.update_traces(texttemplate="%{text:,}", textposition="auto" if color else "outside", cliponaxis=False)
+    style_figure(fig, height)
     if horizontal:
         order = horizontal_category_order(data, y, "Count" if "Count" in data.columns else x)
         if order:
             fig.update_yaxes(categoryorder="array", categoryarray=order)
-    st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": True, "responsive": True})
+    show_chart(fig)
+
+
+def chart_labels(data: pd.DataFrame) -> Dict[str, str]:
+    """Readable axis and legend names for every column in the chart data."""
+    labels = {}
+    for col in data.columns:
+        name = str(col)
+        labels[name] = CHART_LABELS.get(name) or re.sub(r"_(clean|grouped)$", "", name).replace("_", " ").strip().capitalize()
+    return labels
+
+
+def style_figure(fig, height: int, grid: bool = True) -> None:
+    """Shared look: legend above the plot so long names are never cut off."""
+    fig.update_layout(
+        height=height,
+        margin=dict(l=12, r=30, t=92, b=24),
+        plot_bgcolor="white",
+        paper_bgcolor="white",
+        title=dict(font=dict(size=18, color="#172554"), y=0.98, yanchor="top"),
+        font=dict(size=13, color="#111827"),
+        legend=dict(title_text="", orientation="h", yanchor="bottom", y=1.0, x=0, xanchor="left"),
+        uniformtext=dict(minsize=11, mode="hide"),
+    )
+    if grid:
+        fig.update_xaxes(showgrid=True, gridcolor="#e9eef5", zeroline=False)
+        fig.update_yaxes(showgrid=False, zeroline=False)
 
 
 def pie_chart(data: pd.DataFrame, names: str, values: str, title: str) -> None:
     if data.empty:
         st.info("No records available for this chart.")
         return
-    fig = px.pie(data, names=names, values=values, hole=0.42, title=title, color_discrete_sequence=CHART_COLORS)
+    fig = px.pie(
+        data, names=names, values=values, hole=0.42, title=title,
+        color=names,
+        color_discrete_sequence=CHART_COLORS,
+        color_discrete_map=GENDER_COLORS if names == "gender_clean" else None,
+        labels=chart_labels(data),
+    )
     fig.update_traces(textposition="inside", textinfo="percent+label")
-    fig.update_layout(height=430, margin=dict(l=12, r=24, t=58, b=18), paper_bgcolor="white", title_font=dict(size=18, color="#172554"), font=dict(size=13, color="#111827"), legend_title_text="")
-    st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": True, "responsive": True})
+    style_figure(fig, 430, grid=False)
+    show_chart(fig)
 
 
 def line_chart(data: pd.DataFrame, x: str, y: str, color: Optional[str] = None, title: str = "", height: int = 380) -> None:
     if data.empty:
         st.info("No records available for this chart.")
         return
-    fig = px.line(data, x=x, y=y, color=color, markers=True, title=title, color_discrete_sequence=CHART_COLORS)
+    fig = px.line(
+        data, x=x, y=y, color=color, markers=True, title=title,
+        color_discrete_sequence=CHART_COLORS,
+        color_discrete_map=GENDER_COLORS if color == "gender_clean" else None,
+        labels=chart_labels(data),
+    )
     fig.update_traces(line_shape="spline", line_smoothing=0.5)
-    fig.update_layout(height=height, margin=dict(l=12, r=24, t=58, b=18), plot_bgcolor="white", paper_bgcolor="white", legend_title_text="", title_font=dict(size=18, color="#172554"), font=dict(size=13, color="#111827"))
-    fig.update_xaxes(showgrid=True, gridcolor="#e9eef5", zeroline=False)
-    fig.update_yaxes(showgrid=True, gridcolor="#e9eef5", zeroline=False)
-    st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": True, "responsive": True})
+    style_figure(fig, height)
+    fig.update_yaxes(showgrid=True, gridcolor="#e9eef5")
+    show_chart(fig)
 
 # -----------------------------------------------------------------------------
 # UI helpers
@@ -3816,7 +3947,7 @@ if section == "Overview":
         )
 
     st.divider()
-    st.subheader("Coverage: Camp Records by Gender")
+    topic_header("Coverage: Camp Records by Gender")
     camp_table = table_with_total(filtered, ["settlement_clean"], ["gender_clean"])
     render_table(camp_table, "Camp Records by Gender", "overview_camp")
     camp_chart = count_table(filtered, ["settlement_clean", "gender_clean"])
@@ -3824,7 +3955,7 @@ if section == "Overview":
     bar_chart(camp_chart, "Count", "settlement_clean", "gender_clean", "Overview: camp records by gender", horizontal=True, height=420)
 
     st.divider()
-    st.subheader("Beneficiary Profile: Age Group by Gender")
+    topic_header("Beneficiary Profile: Age Group by Gender")
     age_table = table_with_total(filtered, ["age_group"], ["gender_clean"])
     render_table(age_table, "Age Group by Gender", "overview_age")
     age_chart = count_table(filtered, ["age_group", "gender_clean"], order_col="age_group")
@@ -3857,7 +3988,7 @@ if section == "Overview":
     )
 
     st.divider()
-    st.subheader("Protection: Top Reported Issues")
+    topic_header("Protection: Top Reported Issues")
     issue_table = table_with_total(issue_context, ["issue_clean"], ["gender_clean"])
     render_table(issue_table, "Top Issues by Gender", "overview_issues")
     issue_chart = count_table(issue_context, ["issue_clean", "gender_clean"])
@@ -3865,7 +3996,7 @@ if section == "Overview":
     bar_chart(issue_chart, "Count", "issue_clean", "gender_clean", "Overview: top issues by gender", horizontal=True, height=540)
 
 elif section == "Monthly Trends":
-    st.subheader("Monthly Visit Trends")
+    topic_header("Monthly Visit Trends")
     monthly = filtered.dropna(subset=["date"]).copy()
     if monthly.empty:
         st.info("No dated records available for the current filters.")
@@ -3895,7 +4026,7 @@ elif section == "Monthly Trends":
         render_table(summary, "Monthly Trends Summary", "monthly_summary", precision=1)
 
 elif section == "CPVs KPIs":
-    st.subheader("CPV / Staff Performance Summary")
+    topic_header("CPV / Staff Performance Summary", default_view="Table")
     cpv = filtered.groupby("staff_clean", observed=False).agg(
         Records=("record_id", "count"),
         First_Visit_Yes=("first_visit_clean", lambda s: s.astype(str).eq("Yes").sum()),
@@ -4135,7 +4266,7 @@ elif section == "CPVs KPIs":
     )
 
 elif section == "Demographics":
-    st.subheader("Demographics")
+    topic_header("Demographics")
     demo_source = repair_first_visit_columns(filtered)
     fvr = demo_source[demo_source["first_visit_clean"].astype(str).isin(["Yes", "No"])].copy()
     if not fvr.empty:
@@ -4157,19 +4288,19 @@ elif section == "Demographics":
         pie_chart(count_table(filtered, ["gender_clean"]), "gender_clean", "Count", "Overall gender split")
 
     st.divider()
-    st.subheader("First Visit and Repeat Visit Summary")
+    topic_header("First Visit and Repeat Visit Summary")
     st.caption("This table distinguishes children visiting the CFS for the first time from repeat visitors. Missing first-visit responses are excluded from this view.")
     render_table(table_with_total(fvr, ["visit_type"], ["gender_clean"]), "First Visit and Repeat Visit by Gender", "first_repeat_gender")
 
     st.divider()
-    st.subheader("First Visit and Repeat Visit by CFS / Site")
+    topic_header("First Visit and Repeat Visit by CFS / Site")
     render_table(table_with_total(fvr, ["cfs_clean"], ["visit_type", "gender_clean"]), "First Visit and Repeat Visit by CFS Site", "first_repeat_site")
     fv_chart = count_table(fvr, ["cfs_clean", "visit_type"])
     fv_chart = add_top_n_control(fv_chart, "cfs_clean", "first_repeat_site_chart", default=15)
     bar_chart(fv_chart, "Count", "cfs_clean", "visit_type", "First and repeat visits by CFS / site", horizontal=True, height=620)
 
     st.divider()
-    st.subheader("Age Group Breakdown by Gender")
+    topic_header("Age Group Breakdown by Gender")
     st.caption(
         "Uses the same valid First Visit and Repeat Visit records as the CFS / Site "
         "table above, with age group replacing CFS / site as the row dimension."
@@ -4193,7 +4324,7 @@ elif section == "Demographics":
     )
 
     st.divider()
-    st.subheader(
+    topic_header(
         "Disability Prevalence by Age Group for First Visit and Repeat Visit by CFS / Site"
     )
     st.caption(
@@ -4220,14 +4351,14 @@ elif section == "Demographics":
         )
 
 elif section == "Games & Activities":
-    st.subheader("Games / Activities Engagement")
+    topic_header("Games / Activities Engagement")
     render_table(table_with_total(game_context, ["game_clean"], ["gender_clean"]), "Games Activities by Gender", "games")
     gchart = count_table(game_context, ["game_clean", "gender_clean"])
     gchart = add_top_n_control(gchart, "game_clean", "games_chart", default=15)
     bar_chart(gchart, "Count", "game_clean", "gender_clean", "Games / activities by gender", horizontal=True, height=680)
 
     st.divider()
-    st.subheader("Take 5 Activities for Participants with Disabilities")
+    topic_header("Take 5 Activities for Participants with Disabilities")
     st.caption(
         "Uses the same activity mentions as the Games / Activities Engagement "
         "table, retaining the harmonized Take 5 activity and only participants "
@@ -4261,7 +4392,7 @@ elif section == "Games & Activities":
         )
 
     st.divider()
-    st.subheader("Take 5 Integration into Play Sessions")
+    topic_header("Take 5 Integration into Play Sessions")
     st.caption("This uses the new survey field: 'Was Take 5 activities integrated into play sessions?'")
     take5_scope = filtered[filtered["take5_integrated_clean"].astype(str).isin(["Yes", "No"])].copy()
     render_table(
@@ -4282,7 +4413,7 @@ elif section == "Games & Activities":
     )
 
     st.divider()
-    st.subheader("Multiple Games / Activities per Child")
+    topic_header("Multiple Games / Activities per Child")
     st.caption("Activity totals are multi-response mention counts. The tables below show both Records and Total mentions so they reconcile with the Games / Activities totals.")
     game_dist, game_combos = multi_response_tables(game_context, "game_clean", "Game / activity")
     gdist_col, gcombo_col = st.columns([1, 1.8])
@@ -4292,13 +4423,13 @@ elif section == "Games & Activities":
         render_table(game_combos, "Most Common Game Activity Combinations", "game_combinations")
 
 elif section == "Protection & Support":
-    st.subheader("Disability Prevalence")
+    topic_header("Disability Prevalence")
     render_table(table_with_total(filtered, ["disability_status_clean"], ["gender_clean"]), "Disability Prevalence", "disability")
     dchart = count_table(filtered, ["disability_status_clean", "gender_clean"])
     bar_chart(dchart, "Count", "disability_status_clean", "gender_clean", "Disability prevalence by gender", horizontal=True, height=360)
 
     st.divider()
-    st.subheader("Disability Prevalence by Age Group")
+    topic_header("Disability Prevalence by Age Group")
     st.caption(
         "Includes only children recorded as living with disability. Children "
         "recorded as No or with a missing disability response are excluded."
@@ -4316,7 +4447,7 @@ elif section == "Protection & Support":
         )
 
     st.divider()
-    st.subheader("Type of Disability")
+    topic_header("Type of Disability")
     st.caption("This view is limited to children recorded as living with a disability. Missing disability-type entries are excluded from the analytical table and chart, but remain visible through Data Quality completeness checks.")
     disability_yes = filtered[filtered["disability_status_clean"].astype(str).eq("Yes")].copy()
     disability_type_data = disability_yes[
@@ -4342,14 +4473,14 @@ elif section == "Protection & Support":
     )
 
     st.divider()
-    st.subheader("Nature of Issues Reported")
+    topic_header("Nature of Issues Reported")
     render_table(table_with_total(issue_context, ["issue_clean"], ["gender_clean"]), "Issues Reported by Gender", "issues")
     ichart = count_table(issue_context, ["issue_clean", "gender_clean"])
     ichart = add_top_n_control(ichart, "issue_clean", "issues_chart", default=15)
     bar_chart(ichart, "Count", "issue_clean", "gender_clean", "Issues reported by gender", horizontal=True, height=720)
 
     st.divider()
-    st.subheader("Multiple Issues per Child / Record")
+    topic_header("Multiple Issues per Child / Record")
     st.caption("Issue totals are multi-response mention counts. The tables below show both Records and Total mentions so they reconcile with the Nature of Issues Reported totals.")
     issue_dist, issue_combos = multi_response_tables(issue_context, "issue_clean", "Issue")
     idist_col, icombo_col = st.columns([1, 1.8])
@@ -4359,14 +4490,14 @@ elif section == "Protection & Support":
         render_table(issue_combos, "Most Common Issue Combinations", "issue_combinations")
 
     st.divider()
-    st.subheader("Support Offered")
+    topic_header("Support Offered")
     st.caption("All configured Kobo choices are shown. A zero indicates that no record under the current filters was counted for that choice.")
     render_table(support_table_with_all_choices(support_context), "Support Offered by Gender", "support")
     schart = support_chart_with_all_choices(support_context)
     bar_chart(schart, "Count", "support_clean", "gender_clean", "Support offered by gender", horizontal=True, height=420)
 
 elif section == "Referrals":
-    st.subheader("Referral Rate by CFS / Site")
+    topic_header("Referral Rate by CFS / Site")
     rrs = filtered.groupby("cfs_clean", observed=False).agg(Total_Records=("record_id", "count"), Referrals_Yes=("referral_made_clean", lambda s: s.astype(str).eq("Yes").sum())).reset_index()
     if not rrs.empty:
         rrs["Referrals_No"] = rrs["Total_Records"] - rrs["Referrals_Yes"]
@@ -4376,19 +4507,19 @@ elif section == "Referrals":
     render_table(rrs.rename(columns={"cfs_clean": "CFS / Site", "Total_Records": "Total Records", "Referrals_Yes": "Referrals Yes", "Referrals_No": "Referrals No"}), "Referral Rate by CFS Site", "referral_rate", precision=1)
 
     st.divider()
-    st.subheader("Referral Destination")
+    topic_header("Referral Destination")
     referrals = filtered[filtered["referral_made_clean"].astype(str).eq("Yes")].copy()
     render_table(table_with_total(referrals, ["referral_destination_grouped"], ["gender_clean"]), "Referral Destination by Gender", "ref_dest")
     rdchart = count_table(referrals, ["referral_destination_grouped", "gender_clean"])
     bar_chart(rdchart, "Count", "referral_destination_grouped", "gender_clean", "Referral destination by gender", horizontal=True, height=420)
 
     st.divider()
-    st.subheader("External Referral Agencies")
+    topic_header("External Referral Agencies")
     ext = referrals[~referrals["external_referral_agency_clean"].astype(str).isin([MISSING, "Unknown", REVIEW])].copy()
     render_table(table_with_total(ext, ["external_referral_agency_clean"], ["gender_clean"]), "External Referral Agencies by Gender", "ext_agencies")
 
 elif section == "Data Quality":
-    st.subheader("Data Quality & Harmonisation Review")
+    topic_header("Data Quality & Harmonisation Review")
     st.info("Records where consent was 'No' are excluded because they typically contain skipped form fields.")
     with st.expander("Retained submission conflicts", expanded=False):
         st.caption("Eligible conflicting/revision rows across the full snapshot. All versions are retained; review original source records before resolving them.")
@@ -4492,6 +4623,9 @@ elif section == "Data Quality":
                 f"{int(unresolved_pfa['Records'].sum()):,} response(s) appear to contain PFA/First Aid but are not classified as Psychological First Aid."
             )
 
+    # Its own topic, so the completeness chart and table share one switch
+    # without hiding the audit tables above.
+    topic_header("Field Completeness")
     q1, q2, q3, q4 = st.columns(4)
     with q1:
         metric_card("Missing location", f"{filtered['location_clean'].astype(str).eq(MISSING).sum():,}", tone="danger")
@@ -4527,11 +4661,11 @@ elif section == "Data Quality":
     fig.update_layout(height=max(360, len(completeness) * 38 + 90), margin=dict(l=12, r=24, t=58, b=18), plot_bgcolor="white", paper_bgcolor="white", coloraxis_showscale=False, title_font=dict(size=18, color="#172554"), font=dict(size=13, color="#111827"))
     fig.update_xaxes(range=[0, 105], showgrid=True, gridcolor="#e9eef5", zeroline=False)
     fig.update_yaxes(showgrid=False, zeroline=False)
-    st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": True, "responsive": True})
+    show_chart(fig)
     render_table(completeness.set_index("Field"), "Field Completeness Summary", "completeness", precision=1)
 
 elif section == "Raw Data":
-    st.subheader("Filtered Raw Data")
+    topic_header("Filtered Raw Data")
     display_cols = [
         "record_id", "data_source", "source_membership", "submission_conflict", "identity_unresolved", "date", "settlement_clean", "location_clean", "cfs_clean", "staff_clean", "gender_clean", "age_clean", "age_group", "disability_status_clean", "first_visit_source_raw", "first_visit_clean", "referral_made_clean", "issues_combined", "support_combined", "games_played_clean", "take5_integrated_clean",
     ]
@@ -4559,4 +4693,5 @@ elif section == "Raw Data":
 
 
 # Footer
+finish_topic()
 render_app_footer()
