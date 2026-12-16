@@ -409,7 +409,7 @@ button[disabled] {
   border: 1px solid var(--tdh-border);
   border-radius: var(--tdh-radius-md);
   padding: 0.65rem;
-  background: #ffffff;
+  background: var(--c-surface, #ffffff);
   box-shadow: var(--tdh-shadow-sm);
 }
 

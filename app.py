@@ -246,6 +246,8 @@ CHART_LABELS = {
     "Count": "Records",
 }
 # Only the PNG download is kept on chart toolbars; zoom, pan and select add clutter.
+# Grid lines that read on both light and dark chart cards.
+CHART_GRID = "rgba(148, 163, 184, 0.28)"
 CHART_CONFIG = {"displaylogo": False, "modeBarButtons": [["toImage"]], "responsive": True}
 
 # Direct and indirect identifiers must never be included in ordinary dashboard
@@ -2791,6 +2793,7 @@ def bar_chart(data: pd.DataFrame, x: str, y: str, color: Optional[str] = None, t
     # Stacked bars carry their numbers inside each segment; single bars outside.
     fig.update_traces(texttemplate="%{text:,}", textposition="auto" if color else "outside", cliponaxis=False)
     style_figure(fig, height)
+    set_inside_text_contrast(fig)
     if horizontal:
         order = horizontal_category_order(data, y, "Count" if "Count" in data.columns else x)
         if order:
@@ -2807,20 +2810,44 @@ def chart_labels(data: pd.DataFrame) -> Dict[str, str]:
     return labels
 
 
+def readable_text_on(fill: str) -> str:
+    """Dark or white text, whichever contrasts more with a hex fill colour."""
+    value = str(fill).lstrip("#")
+    if len(value) != 6:
+        return "#ffffff"
+    channels = []
+    for i in (0, 2, 4):
+        c = int(value[i:i + 2], 16) / 255
+        channels.append(c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4)
+    luminance = 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]
+    return "#111827" if luminance > 0.25 else "#ffffff"
+
+
+def set_inside_text_contrast(fig) -> None:
+    """Numbers drawn inside bars follow the bar colour, not the page theme."""
+    for trace in fig.data:
+        fill = getattr(trace.marker, "color", None)
+        if isinstance(fill, str):
+            trace.insidetextfont = dict(color=readable_text_on(fill))
+
+
 def style_figure(fig, height: int, grid: bool = True) -> None:
     """Shared look: legend above the plot so long names are never cut off."""
     fig.update_layout(
         height=height,
         margin=dict(l=12, r=30, t=92, b=24),
-        plot_bgcolor="white",
-        paper_bgcolor="white",
-        title=dict(font=dict(size=18, color="#172554"), y=0.98, yanchor="top"),
-        font=dict(size=13, color="#111827"),
+        # Transparent backgrounds and no fixed text colour: Streamlit's theme
+        # supplies dark text in light mode and light text in dark mode, so
+        # labels stay readable on the card behind the chart either way.
+        plot_bgcolor="rgba(0,0,0,0)",
+        paper_bgcolor="rgba(0,0,0,0)",
+        title=dict(font=dict(size=18), y=0.98, yanchor="top"),
+        font=dict(size=13),
         legend=dict(title_text="", orientation="h", yanchor="bottom", y=1.0, x=0, xanchor="left"),
         uniformtext=dict(minsize=11, mode="hide"),
     )
     if grid:
-        fig.update_xaxes(showgrid=True, gridcolor="#e9eef5", zeroline=False)
+        fig.update_xaxes(showgrid=True, gridcolor=CHART_GRID, zeroline=False)
         fig.update_yaxes(showgrid=False, zeroline=False)
 
 
@@ -2852,7 +2879,7 @@ def line_chart(data: pd.DataFrame, x: str, y: str, color: Optional[str] = None, 
     )
     fig.update_traces(line_shape="spline", line_smoothing=0.5)
     style_figure(fig, height)
-    fig.update_yaxes(showgrid=True, gridcolor="#e9eef5")
+    fig.update_yaxes(showgrid=True, gridcolor=CHART_GRID)
     show_chart(fig)
 
 # -----------------------------------------------------------------------------
@@ -4658,8 +4685,8 @@ elif section == "Data Quality":
     completeness = pd.DataFrame(rows).sort_values("Completeness %")
     fig = px.bar(completeness, x="Completeness %", y="Field", orientation="h", title="Field Completeness (%)", text="Completeness %", color="Completeness %", color_continuous_scale=[(0, "#dc2626"), (0.6, "#f59e0b"), (0.8, "#16a34a"), (1, "#15803d")], range_color=[0, 100])
     fig.update_traces(texttemplate="%{text:.1f}%", textposition="outside", cliponaxis=False)
-    fig.update_layout(height=max(360, len(completeness) * 38 + 90), margin=dict(l=12, r=24, t=58, b=18), plot_bgcolor="white", paper_bgcolor="white", coloraxis_showscale=False, title_font=dict(size=18, color="#172554"), font=dict(size=13, color="#111827"))
-    fig.update_xaxes(range=[0, 105], showgrid=True, gridcolor="#e9eef5", zeroline=False)
+    fig.update_layout(height=max(360, len(completeness) * 38 + 90), margin=dict(l=12, r=24, t=58, b=18), plot_bgcolor="rgba(0,0,0,0)", paper_bgcolor="rgba(0,0,0,0)", coloraxis_showscale=False, title_font=dict(size=18), font=dict(size=13))
+    fig.update_xaxes(range=[0, 105], showgrid=True, gridcolor=CHART_GRID, zeroline=False)
     fig.update_yaxes(showgrid=False, zeroline=False)
     show_chart(fig)
     render_table(completeness.set_index("Field"), "Field Completeness Summary", "completeness", precision=1)
