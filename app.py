@@ -1484,6 +1484,24 @@ def clean_referral_agency(value) -> str:
     return " + ".join(partners) if partners else AGENCY_REVIEW
 
 
+AGENCY_NOT_RECORDED = "Agency not recorded"
+EXTERNAL_DESTINATION = "External referrals"
+
+
+def external_agency_referrals(referrals: pd.DataFrame) -> pd.DataFrame:
+    """The referrals counted as "External referrals", each with its agency.
+
+    Built from the destination, not from whether an agency was typed, so the
+    agency table always adds up to the External referrals row. Referrals with
+    a blank or unknown agency are kept under one visible label."""
+    if referrals.empty or "referral_destination_grouped" not in referrals.columns:
+        return referrals.iloc[0:0]
+    ext = referrals[referrals["referral_destination_grouped"].astype(str).eq(EXTERNAL_DESTINATION)].copy()
+    agency = ext["external_referral_agency_clean"].astype(str)
+    ext["external_referral_agency_clean"] = agency.where(~agency.isin([MISSING, "Unknown", REVIEW]), AGENCY_NOT_RECORDED)
+    return ext
+
+
 def agency_written_answers(data: pd.DataFrame) -> pd.DataFrame:
     """Each written agency answer, the partner name it was grouped under, and
     any words that matched no partner."""
@@ -4961,7 +4979,11 @@ elif section == "Referrals":
 
     st.divider()
     topic_header("External Referral Agencies")
-    ext = referrals[~referrals["external_referral_agency_clean"].astype(str).isin([MISSING, "Unknown", REVIEW])].copy()
+    st.caption(
+        "Every referral sent to an external agency, so the Grand Total matches 'External referrals' in the "
+        f"table above. '{AGENCY_NOT_RECORDED}' covers external referrals with no usable agency name."
+    )
+    ext = external_agency_referrals(referrals)
     render_table(table_with_total(ext, ["external_referral_agency_clean"], ["gender_clean"]), "External Referral Agencies by Gender", "ext_agencies")
 
 elif section == "Data Quality":

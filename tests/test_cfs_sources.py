@@ -355,4 +355,24 @@ class AgencyGroupingTests(unittest.TestCase):
         self.assertEqual(self.app["agency_partners"]("Rck tdhb"),(("RCK",),("tdhb",)))
 
 
+class ReferralReconciliationTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app=dashboard_definitions()
+
+    def test_agency_table_adds_up_to_external_referrals(self):
+        app=self.app
+        referrals=pd.DataFrame({
+            "record_id":[1,2,3,4,5,6],
+            "gender_clean":["Girls","Boys","Girls","Boys","Girls","Boys"],
+            "referral_destination_grouped":["External referrals"]*4+["PSS","Case Management"],
+            "external_referral_agency_clean":["DRS","Unknown",app["MISSING"],"DRS + UNHCR","LWF",app["MISSING"]],
+        })
+        dest=app["table_with_total"](referrals,["referral_destination_grouped"],["gender_clean"])
+        agencies=app["table_with_total"](app["external_agency_referrals"](referrals),["external_referral_agency_clean"],["gender_clean"])
+        self.assertEqual(agencies.loc["Grand Total","Total"],dest.loc["External referrals","Total"])
+        self.assertEqual(agencies.loc[app["AGENCY_NOT_RECORDED"],"Total"],2)
+        self.assertNotIn("LWF",agencies.index)  # typed on a PSS referral, not an external one
+
+
 if __name__=="__main__":unittest.main()
