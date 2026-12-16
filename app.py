@@ -612,31 +612,33 @@ GAME_PLACEHOLDERS = {
     "game other specify", "games other specify", "game_other_specify", "games_played other",
 }
 
-AGENCY_MAP = {
-    "dras": "DRS",
-    "drs": "DRS",
-    "dra": "DRS",
-    "unhcr": "UNHCR",
-    "uhcr": "UNHCR",
-    "unchr": "UNHCR",
-    "un": "UNHCR",
-    "unhcr and dras": "UNHCR / DRS",
-    "dras and unhcr": "UNHCR / DRS",
-    "lwf": "LWF",
-    "lwfl": "LWF",
-    "lwf education": "LWF",
-    "hi": "HI",
-    "wfp": "WFP",
-    "pwj": "PWJ",
-    "peace wind japan": "PWJ",
-    "nrc": "NRC",
-    "drc": "DRC",
-    "rck": "RCK",
-    "krcs": "KRCS",
-    "save the children": "Save the Children",
-    "save children": "Save the Children",
-    "000": "Unknown",
-    "n": "Unknown",
+# One display name per referral partner, with the spellings and full names
+# staff type for it. An answer naming several partners ("Unhcr and Dras",
+# "Lwf /dra hi") is shown as one combination in a fixed order, e.g.
+# "DRS + UNHCR". To group a new spelling, add it to the right partner.
+AGENCY_PARTNERS = {
+    "DRS": ("drs", "dras", "dra", "dr s", "department of refugee services", "refugee affairs secretariat"),
+    "UNHCR": ("unhcr", "uhcr", "unchr", "unhrc", "un", "un refugee agency"),
+    "LWF": ("lwf", "lwfl", "lutheran world federation"),
+    "HI": ("hi", "h i", "humanity and inclusion", "handicap international"),
+    "NRC": ("nrc", "norwegian refugee council"),
+    "DRC": ("drc", "danish refugee council"),
+    "RCK": ("rck", "refugee consortium of kenya"),
+    "KRCS": ("krcs", "krc", "kenya red cross", "red cross", "kenya red cross society"),
+    "Save the Children": ("save the children", "save children", "stc"),
+    "PWJ": ("pwj", "peace wind japan", "peace winds japan"),
+    "WFP": ("wfp", "world food programme", "world food program"),
+    "IRC": ("irc", "international rescue committee"),
+    "IOM": ("iom", "oim", "o i m", "international organization for migration"),
+    "LOKADO": ("lokado",),
+    "Police": ("police", "police station"),
+}
+AGENCY_UNKNOWN = {"000", "0", "n", "na", "none", "nil", "unknown"}
+# Words that describe the service rather than name a partner.
+AGENCY_FILLER = {
+    "and", "for", "the", "of", "to", "at", "with", "by", "in", "on", "or",
+    "school", "hospital", "registration", "shelter", "list", "education", "office", "clinic",
+    "health", "centre", "center", "camp", "referral", "referred", "services", "service", "support",
 }
 
 UPPER_TOKENS = frozenset({"cfs", "tdh", "unhcr", "drs", "dras", "lwf", "hi", "wfp", "nrc", "drc", "rck", "krcs", "pss", "gbv"})
@@ -1255,7 +1257,6 @@ LOCATION_LOOKUP = build_lookup(LOCATION_MAP)
 CFS_LOOKUP = build_lookup(CFS_MAP)
 GAME_LOOKUP = build_lookup(GAME_MAP)
 ISSUE_OTHER_LOOKUP = build_lookup(ISSUE_OTHER_MAP)
-AGENCY_LOOKUP = build_lookup(AGENCY_MAP)
 
 
 @memoize_scalar
@@ -1434,6 +1435,79 @@ def fuzzy_harmonize(value, lookup: dict, cutoff: float = 0.86, fallback_title: b
     if best_match and best_score >= cutoff:
         return best_match
     return smart_title(value) if fallback_title else str(value)
+
+
+AGENCY_PHRASES = sorted(
+    ((norm_text(alias), partner) for partner, aliases in AGENCY_PARTNERS.items() for alias in aliases),
+    key=lambda item: -len(item[0].split()),
+)
+AGENCY_FUZZY = {alias: partner for alias, partner in AGENCY_PHRASES if " " not in alias and len(alias) >= 4}
+AGENCY_ORDER = {partner: i for i, partner in enumerate(AGENCY_PARTNERS)}
+AGENCY_REVIEW = "Other (needs review)"
+
+
+@memoize_scalar
+def agency_partners(value) -> Tuple[Tuple[str, ...], Tuple[str, ...]]:
+    """Partners named in a written agency answer, and any words left unmatched."""
+    tokens = norm_text(value).split()
+    found = set()
+    used = [False] * len(tokens)
+    # Longest names first, so "kenya red cross" wins over "red cross".
+    for alias, partner in AGENCY_PHRASES:
+        words = alias.split()
+        for i in range(len(tokens) - len(words) + 1):
+            if not any(used[i:i + len(words)]) and tokens[i:i + len(words)] == words:
+                found.add(partner)
+                for j in range(i, i + len(words)):
+                    used[j] = True
+    leftover = []
+    for token, taken in zip(tokens, used):
+        if taken or token in AGENCY_FILLER:
+            continue
+        close = get_close_matches(token, AGENCY_FUZZY, n=1, cutoff=0.8) if len(token) >= 4 else []
+        if close:
+            found.add(AGENCY_FUZZY[close[0]])
+        else:
+            leftover.append(token)
+    ordered = tuple(sorted(found, key=lambda partner: AGENCY_ORDER[partner]))
+    return ordered, tuple(leftover)
+
+
+@memoize_scalar
+def clean_referral_agency(value) -> str:
+    key = norm_text(value)
+    if not key:
+        return MISSING
+    if key in AGENCY_UNKNOWN:
+        return "Unknown"
+    partners, _ = agency_partners(value)
+    return " + ".join(partners) if partners else AGENCY_REVIEW
+
+
+def agency_written_answers(data: pd.DataFrame) -> pd.DataFrame:
+    """Each written agency answer, the partner name it was grouped under, and
+    any words that matched no partner."""
+    columns = ["Written answer", "Grouped as", "Unmatched words", "Records"]
+    if data.empty or not {"external_referral_agency", "external_referral_agency_clean"}.issubset(data.columns):
+        return pd.DataFrame(columns=columns)
+    written = data[data["external_referral_agency"].map(nonmissing_value).astype(bool)]
+    if written.empty:
+        return pd.DataFrame(columns=columns)
+    out = (
+        pd.DataFrame({
+            "Written answer": written["external_referral_agency"].map(lambda v: re.sub(r"\s+", " ", str(v)).strip()),
+            "Grouped as": written["external_referral_agency_clean"].astype(str),
+        })
+        .value_counts()
+        .reset_index(name="Records")
+    )
+    out["Unmatched words"] = [
+        "" if grouped == "Unknown" else ", ".join(agency_partners(answer)[1])
+        for answer, grouped in zip(out["Written answer"], out["Grouped as"])
+    ]
+    out["_order"] = out["Grouped as"].ne(AGENCY_REVIEW) * 2 + out["Unmatched words"].eq("")
+    out = out.sort_values(["_order", "Records", "Written answer"], ascending=[True, False, True])
+    return out[columns].reset_index(drop=True)
 
 
 @memoize_scalar
@@ -2117,7 +2191,7 @@ def prepare_data(raw_df: pd.DataFrame) -> Tuple[pd.DataFrame, pd.DataFrame, pd.D
     # Fuzzy matching is relatively expensive. Most datasets repeat the same
     # locations/agencies many times, so harmonise each distinct value once.
     agency_values = df["external_referral_agency"].drop_duplicates()
-    agency_map = {value: fuzzy_harmonize(value, AGENCY_LOOKUP, cutoff=0.86) for value in agency_values}
+    agency_map = {value: clean_referral_agency(value) for value in agency_values}
     df["external_referral_agency_clean"] = df["external_referral_agency"].map(agency_map)
     df["age_clean"] = df["child_age"].map(extract_numeric_age)
     df["age_group"] = df["child_age"].map(age_group)
@@ -4908,6 +4982,16 @@ elif section == "Data Quality":
         f"Answers that match no category are counted as '{DISABILITY_REVIEW}' and listed first."
     )
     render_table(disability_written_answers(filtered), "Written-in Disability Answers", "disability_written")
+
+    st.markdown("#### Written-in Referral Agencies")
+    st.caption(
+        "Agency names typed by staff are grouped under one name per partner (for example 'Dras', 'DrA' and "
+        "'Dr's' → DRS). Answers naming several partners become one combination, such as 'DRS + UNHCR'. "
+        f"Answers that name no known partner count as '{AGENCY_REVIEW}' and are listed first, followed by "
+        "answers with words that matched no partner."
+    )
+    agency_source = filtered[filtered["referral_made_clean"].astype(str).eq("Yes")] if "referral_made_clean" in filtered else filtered
+    render_table(agency_written_answers(agency_source), "Written-in Referral Agencies", "agency_written")
 
     st.markdown("#### Analysis Schema Readiness")
     st.caption("This checks whether the transformed analysis-column structure required by the dashboard is present after raw-to-analysis column harmonisation.")
