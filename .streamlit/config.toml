@@ -2,10 +2,10 @@
 # A single [theme] textColor forced dark text onto the dark background.
 
 [theme.light]
-# Blue primary: focus rings, selected options. 6.7:1 with white text.
-primaryColor = "#1D4ED8"
+# Indigo primary: focus rings, selected options. 7.9:1 with white text.
+primaryColor = "#4338CA"
 textColor = "#0F172A"
 
 [theme.dark]
-# Lighter blue for dark backgrounds: 4.6:1 with white text, 4.1:1 on the page.
-primaryColor = "#2F6FEB"
+# Lighter indigo for dark backgrounds: 5.4:1 with white text, 3.5:1 on the page.
+primaryColor = "#5B54E8"
