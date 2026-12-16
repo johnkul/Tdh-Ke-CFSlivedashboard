@@ -31,8 +31,10 @@ from io import BytesIO
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Set, Tuple
 
+import numpy as np
 import pandas as pd
 import plotly.express as px
+from plotly.colors import sample_colorscale
 import requests
 import streamlit as st
 import streamlit.components.v1 as components
@@ -2391,7 +2393,149 @@ def count_table(data: pd.DataFrame, columns: List[str], order_col: Optional[str]
     return out.reset_index(drop=True)
 
 
-def multi_response_tables(long_data: pd.DataFrame, value_col: str, label: str) -> Tuple[pd.DataFrame, pd.DataFrame]:
+def multi_response_selections(long_data: pd.DataFrame, value_col: str) -> pd.Series:
+    """Each record's distinct selections, sorted; "None" and missing values left out."""
+    if long_data.empty or value_col not in long_data.columns or "record_id" not in long_data.columns:
+        return pd.Series(dtype=object)
+    # Use the same analytical exclusions as the main by-gender tables so totals reconcile.
+    required_cols = [value_col] + (["gender_clean"] if "gender_clean" in long_data.columns else [])
+    analytical = remove_missing_dimension_values(long_data[["record_id"] + required_cols], required_cols)
+    cleaned = analytical[["record_id", value_col]].dropna().drop_duplicates().copy()
+    cleaned = cleaned[~cleaned[value_col].astype(str).isin([MISSING, REVIEW, "None"])]
+    if cleaned.empty:
+        return pd.Series(dtype=object)
+    return cleaned.groupby("record_id", observed=True)[value_col].agg(
+        lambda vals: sorted(set(str(v) for v in vals if str(v).strip()))
+    )
+
+
+def multi_response_profile(per_record: pd.Series, singular: str, plural: str, top: int = 8) -> Dict:
+    """Headline figures, children per number of selections, and how often the
+    most common selections are reported together."""
+    sizes = per_record.map(len)
+    children = int(sizes.shape[0])
+    buckets = sizes.clip(upper=5)
+    names = {1: f"1 {singular}", 2: f"2 {plural}", 3: f"3 {plural}", 4: f"4 {plural}", 5: "5 or more"}
+    distribution = pd.DataFrame({
+        "Number": [names[n] for n in range(1, 6)],
+        "Count": [int((buckets == n).sum()) for n in range(1, 6)],
+    })
+    distribution = distribution[distribution["Count"] > 0].reset_index(drop=True)
+    distribution["Share %"] = (distribution["Count"] / max(children, 1) * 100).round(1)
+
+    exploded = per_record.explode()
+    leaders = exploded.value_counts().head(top).index.tolist()
+    together = pd.DataFrame()
+    if len(leaders) >= 2:
+        # One row per child, one 0/1 column per leading selection.
+        picked = exploded[exploded.isin(leaders)]
+        rows = pd.factorize(picked.index)[0]
+        cols = pd.Categorical(picked, categories=leaders).codes
+        flags = np.zeros((rows.max() + 1, len(leaders)), dtype=np.int64)
+        flags[rows, cols] = 1
+        both = pd.DataFrame(flags.T @ flags, index=leaders, columns=leaders)
+        base = pd.Series(both.values.diagonal(), index=leaders)
+        together = both.div(base, axis=0).mul(100).round(0).astype(float)
+        for name in leaders:
+            together.loc[name, name] = float("nan")
+    return {
+        "children": children,
+        "multiple": int((sizes >= 2).sum()),
+        "average": float(sizes.mean()) if children else 0.0,
+        "distribution": distribution,
+        "together": together,
+    }
+
+
+def together_heatmap(together: pd.DataFrame, title: str) -> None:
+    """Rows read across: of children with the row item, % who also have the column item."""
+    fig = px.imshow(
+        together, color_continuous_scale="Blues", zmin=0, zmax=100, aspect="auto", title=title,
+        labels=dict(x="Also reported", y="Children reporting", color="%"),
+    )
+    fig.update_traces(
+        hovertemplate="Of children reporting %{y}, %{z:.0f}% also report %{x}<extra></extra>",
+        xgap=2, ygap=2,
+    )
+    # Each number gets dark or white text to suit its own cell shade; the
+    # diagonal (an item with itself) stays blank.
+    for row in together.index:
+        for col in together.columns:
+            value = together.loc[row, col]
+            if pd.isna(value):
+                continue
+            r, g, b = sample_colorscale("Blues", [float(value) / 100])[0].strip("rgb()").split(",")
+            fill = "#{:02x}{:02x}{:02x}".format(*(int(float(c)) for c in (r, g, b)))
+            fig.add_annotation(
+                x=col, y=row, text=f"{value:.0f}%", showarrow=False,
+                font=dict(size=12, color=readable_text_on(fill)),
+            )
+    style_figure(fig, max(380, 46 * len(together) + 170), grid=False)
+    fig.update_layout(coloraxis_showscale=False, margin=dict(l=12, r=12, t=70, b=12))
+    fig.update_xaxes(side="top", tickangle=-30, title_text="")
+    fig.update_yaxes(title_text="")
+    show_chart(fig)
+
+
+MIN_CHILDREN_FOR_TOGETHER = 50
+
+
+def render_multi_response(long_data: pd.DataFrame, value_col: str, label: str, singular: str, plural: str, key: str) -> None:
+    """Headline figures, a chart of selections per child, which selections come
+    together, and the most common combinations; the full list is downloadable."""
+    per_record = multi_response_selections(long_data, value_col)
+    if per_record.empty:
+        st.info("No records available for this topic.")
+        return
+    profile = multi_response_profile(per_record, singular, plural)
+    children = profile["children"]
+    c1, c2, c3 = st.columns(3)
+    with c1:
+        metric_card(f"Children with {'an' if singular[:1] in 'aeiou' else 'a'} {singular}", f"{children:,}")
+    with c2:
+        share = profile["multiple"] / children
+        shown = "<1%" if 0 < share < 0.005 else f"{share:.0%}"
+        metric_card(f"Report 2 or more {plural}", shown, f"{profile['multiple']:,} children", tone="neutral")
+    with c3:
+        metric_card(f"{plural.capitalize()} per child, on average", f"{profile['average']:.1f}", tone="neutral")
+    st.caption(
+        f"Each child counts once, however many {plural} they report. 'None' answers are left out. "
+        f"In the '{plural} reported together' grid, read across: of children reporting the row {singular}, "
+        f"the share who also report the column {singular}."
+    )
+
+    dist = profile["distribution"].rename(columns={"Number": f"Number of {plural}"})
+    fig = px.bar(
+        dist, x=f"Number of {plural}", y="Count", title=f"How many {plural} each child reports",
+        text=[f"{n:,} · {p:.0f}%" for n, p in zip(dist["Count"], dist["Share %"])],
+        color_discrete_sequence=CHART_COLORS[:1],
+        labels={"Count": "Children"},
+    )
+    fig.update_traces(textposition="outside", cliponaxis=False,
+                      hovertemplate="%{x}: %{y:,} children<extra></extra>")
+    style_figure(fig, 360, grid=False)
+    fig.update_yaxes(showgrid=True, gridcolor=CHART_GRID, zeroline=False)
+    show_chart(fig)
+    # With only a handful of children reporting several, the shares would mislead.
+    if profile["multiple"] >= MIN_CHILDREN_FOR_TOGETHER and not profile["together"].empty:
+        together_heatmap(profile["together"], f"{plural.capitalize()} reported together")
+
+    dist_table = dist.rename(columns={"Count": "Children"})
+    total = pd.DataFrame([{f"Number of {plural}": "Grand Total", "Children": children, "Share %": 100.0}])
+    render_table(pd.concat([dist_table, total], ignore_index=True), f"Children by Number of {plural.capitalize()}", f"{key}_per_child", precision=1)
+    _, combos = multi_response_tables(long_data, value_col, label, top=None, per_record=per_record)
+    combos = combos[combos[f"{label} combination"].ne("Grand Total")]
+    top = combos.head(10).drop(columns=["Total mentions"]).copy()
+    top["Share %"] = (top["Records"] / children * 100).round(1)
+    render_table(top, f"Most Common {label} Combinations (top 10 of {len(combos):,})", f"{key}_combinations", precision=1)
+    st.download_button(
+        f"Download all {len(combos):,} combinations (CSV)",
+        combos.to_csv(index=False).encode("utf-8"),
+        file_name=f"{key}_combinations.csv", mime="text/csv", key=f"{key}_combinations_all",
+    )
+
+
+def multi_response_tables(long_data: pd.DataFrame, value_col: str, label: str, top: Optional[int] = 30, per_record: Optional[pd.Series] = None) -> Tuple[pd.DataFrame, pd.DataFrame]:
     """Show both unique records and total mentions for multi-response fields.
 
     The main issue/activity tables count mentions. These supporting tables now
@@ -2400,18 +2544,10 @@ def multi_response_tables(long_data: pd.DataFrame, value_col: str, label: str) -
     """
     dist_cols = ["Selection count", "Records", "Total mentions"]
     combo_cols = [f"{label} combination", "Records", "Total mentions"]
-    if long_data.empty or value_col not in long_data.columns or "record_id" not in long_data.columns:
+    if per_record is None:
+        per_record = multi_response_selections(long_data, value_col)
+    if per_record.empty:
         return pd.DataFrame(columns=dist_cols), pd.DataFrame(columns=combo_cols)
-
-    # Use the same analytical exclusions as the main by-gender tables so totals reconcile.
-    required_cols = [value_col] + (["gender_clean"] if "gender_clean" in long_data.columns else [])
-    analytical = remove_missing_dimension_values(long_data, required_cols)
-    cleaned = analytical[["record_id", value_col]].dropna().drop_duplicates().copy()
-    cleaned = cleaned[~cleaned[value_col].astype(str).isin([MISSING, REVIEW, "None"])]
-    if cleaned.empty:
-        return pd.DataFrame(columns=dist_cols), pd.DataFrame(columns=combo_cols)
-
-    per_record = cleaned.groupby("record_id", observed=True)[value_col].agg(lambda vals: sorted(set(str(v) for v in vals if str(v).strip())))
     selection_counts = per_record.map(len)
     total_records = int(selection_counts.shape[0])
     total_mentions = int(selection_counts.sum())
@@ -2430,7 +2566,10 @@ def multi_response_tables(long_data: pd.DataFrame, value_col: str, label: str) -
     combo_src = pd.DataFrame(combo_rows)
     combos = combo_src.groupby([f"{label} combination", "Selection number"], observed=True).size().reset_index(name="Records")
     combos["Total mentions"] = combos["Selection number"].astype(int) * combos["Records"].astype(int)
-    combos = combos.drop(columns=["Selection number"]).sort_values(["Records", "Total mentions"], ascending=False).head(30).reset_index(drop=True)
+    combos = combos.drop(columns=["Selection number"]).sort_values(["Records", "Total mentions"], ascending=False)
+    if top is not None:
+        combos = combos.head(top)
+    combos = combos.reset_index(drop=True)
     combo_total = pd.DataFrame([{f"{label} combination": "Grand Total", "Records": total_records, "Total mentions": total_mentions}])
     combos = pd.concat([combos, combo_total], ignore_index=True)
     return dist, combos
@@ -4659,13 +4798,7 @@ elif section == "Games & Activities":
 
     st.divider()
     topic_header("Multiple Games / Activities per Child")
-    st.caption("Activity totals are multi-response mention counts. The tables below show both Records and Total mentions so they reconcile with the Games / Activities totals.")
-    game_dist, game_combos = multi_response_tables(game_context, "game_clean", "Game / activity")
-    gdist_col, gcombo_col = st.columns([1, 1.8])
-    with gdist_col:
-        render_table(game_dist, "Game Activity Selection Count", "game_selection_count")
-    with gcombo_col:
-        render_table(game_combos, "Most Common Game Activity Combinations", "game_combinations")
+    render_multi_response(game_context, "game_clean", "Activity", "activity", "activities", "game")
 
 elif section == "Protection & Support":
     topic_header("Disability Prevalence")
@@ -4726,13 +4859,7 @@ elif section == "Protection & Support":
 
     st.divider()
     topic_header("Multiple Issues per Child / Record")
-    st.caption("Issue totals are multi-response mention counts. The tables below show both Records and Total mentions so they reconcile with the Nature of Issues Reported totals.")
-    issue_dist, issue_combos = multi_response_tables(issue_context, "issue_clean", "Issue")
-    idist_col, icombo_col = st.columns([1, 1.8])
-    with idist_col:
-        render_table(issue_dist, "Issue Selection Count", "issue_selection_count")
-    with icombo_col:
-        render_table(issue_combos, "Most Common Issue Combinations", "issue_combinations")
+    render_multi_response(issue_context, "issue_clean", "Issue", "issue", "issues", "issue")
 
     st.divider()
     topic_header("Support Offered")
