@@ -3502,7 +3502,10 @@ uses_live_data = kobo_configured() and not st.session_state.cfs_archive_only_req
 context = (str(setting("KOBO_BASE_URL", "https://kf.kobotoolbox.org")).rstrip("/"),
            str(setting("KOBO_ASSET_UID", "")), str(setting("KOBO_TOKEN", "")))
 load_started_at = time.perf_counter()
-startup_status = st.status("Loading combined historical and live dashboard data…", expanded=False)
+# The loading indicator disappears once data is ready; load time is listed in
+# the sidebar's "Live data & performance" panel instead of the page body.
+startup_slot = st.empty()
+startup_status = startup_slot.status("Loading combined historical and live dashboard data…", expanded=False)
 try:
     raw_count, df, issue_long, support_long, game_long, fetched_at, page_count = combined_session_snapshot(
         context, signatures, archive_timezone, st.session_state.kobo_refresh_nonce, uses_live_data
@@ -3547,20 +3550,26 @@ if not uses_live_data:
         st.rerun()
 if not source_metadata.get("primary_archive_available"):
     st.warning("The supplied primary historical archive is missing or unreadable. Any available older snapshots and live Kobo are shown; historical coverage may be incomplete.")
-if source_metadata.get("conflict_rows"):
-    st.warning(f"{source_metadata['conflict_rows']:,} conflicting/revision rows are retained. Counts may include multiple versions of one submission. Review Historical + live reconciliation.")
 with st.sidebar.expander("Historical + live reconciliation", expanded=False):
     render_reconciliation(source_metadata)
 
 load_elapsed_seconds = time.perf_counter() - load_started_at
-startup_status.update(label=f"Dashboard data ready in {load_elapsed_seconds:.1f} seconds", state="complete")
+startup_slot.empty()
 
 
 if df.empty:
     st.error("The dataset was loaded, but no analysable records remained after preparation.")
     st.info("This usually means the consent field or transformed column mapping changed. Check Data Quality → Analysis Schema Readiness after verifying the source file.")
 
-st.caption(f"Data source: {source_mode} · Last fetched/loaded: {source_modified}")
+# One quiet status line replaces the load banner, the revision warning and the
+# source caption. Revision rows stay visible here and in the sidebar panel.
+source_bits = [html_lib.escape(str(source_mode)), f"Updated {html_lib.escape(source_modified)}"]
+if source_metadata.get("conflict_rows"):
+    source_bits.append(
+        f"<span class='source-flag'>{source_metadata['conflict_rows']:,} revision rows kept — counts may include "
+        "repeat versions of a submission (see Historical + live reconciliation)</span>"
+    )
+st.markdown(f"<div class='source-line'>{' · '.join(source_bits)}</div>", unsafe_allow_html=True)
 
 with st.sidebar.expander("ℹ Live data & performance", expanded=False):
     st.caption(f"Source: {source_label}")
@@ -3607,6 +3616,8 @@ with st.sidebar.expander("How to use this dashboard", expanded=False):
 DATE_PRESETS = {"All time": None, "Last 30 days": 30, "Last 90 days": 90, "Custom": "custom"}
 
 with filter_panel:
+    # Choosing what to look at comes first; the filters below apply to every section.
+    section = nav_menu(SECTION_OPTIONS)
     filter_header_slot = st.container()
 
     valid_dates = df["date"].dropna()
@@ -3681,10 +3692,6 @@ with filter_panel:
         )
         if filtered.empty and active_filter_count:
             st.warning("No records match these filters. Remove the most recent filter or use Reset all.")
-
-# Section navigation sits above the analysis, not inside the filter panel.
-section = nav_menu(SECTION_OPTIONS)
-st.caption(f"{SECTION_CATEGORY[section]} · {SECTION_META[section]['desc']}")
 
 ctx_cols = ["record_id", "settlement_clean", "location_clean", "cfs_clean", "staff_clean", "gender_clean", "age_group"]
 # Build only the multi-response datasets required by the active section. These
@@ -3779,12 +3786,8 @@ if section == "Overview":
         insight_card("Top game / activity", top_game, f"{top_game_count:,} records")
 
 active_meta = SECTION_META[section]
-breadcrumb_col, overview_col = st.columns([5, 1])
-with breadcrumb_col:
-    st.caption(f"Dashboard › {SECTION_CATEGORY[section]} › {active_meta['label']} · {len(filtered):,} records in view")
-with overview_col:
-    if section != "Overview":
-        st.button("← Overview", key="back_to_overview", use_container_width=True, on_click=go_to_overview)
+if section != "Overview":
+    st.button("← Overview", key="back_to_overview", on_click=go_to_overview)
 section_intro_card(section)
 
 with st.expander("Findings from the current tables", expanded=(section == "Overview")):

@@ -1359,3 +1359,89 @@ section[data-testid="stSidebar"] [data-baseweb="tag"] {
     transform: none !important;
   }
 }
+
+/* --------------------------------------------------------------------------
+   Compact page: less space above the analysis
+   -------------------------------------------------------------------------- */
+[data-testid="stMainBlockContainer"],
+.main .block-container {
+  /* Clears Streamlit's 3.75rem top toolbar without the default 6rem gap. */
+  padding-top: 4rem !important;
+  padding-bottom: 1.5rem !important;
+}
+
+[data-testid="stMainBlockContainer"] [data-testid="stVerticalBlock"] {
+  gap: .6rem;
+}
+
+.dashboard-title {
+  padding: .75rem 1.1rem !important;
+  margin-bottom: .25rem !important;
+  border-radius: 14px !important;
+}
+
+.dashboard-title h1 {
+  font-size: clamp(1.3rem, 2vw, 1.75rem) !important;
+}
+
+.dashboard-title p {
+  margin-top: .2rem !important;
+  font-size: .9rem !important;
+}
+
+.dashboard-title img {
+  width: clamp(64px, 7vw, 96px) !important;
+}
+
+/* One quiet line for data source, update time and revision rows. */
+.source-line {
+  margin: .1rem 0 .5rem;
+  color: #475569 !important;
+  font-size: .86rem;
+  line-height: 1.45;
+}
+
+.source-flag {
+  color: #7a4b00 !important;
+  font-weight: 600;
+}
+
+.record-status {
+  margin: .15rem 0 .35rem !important;
+  padding: .45rem .85rem !important;
+  font-size: .9rem !important;
+}
+
+.metric-card {
+  min-height: 0 !important;
+  padding: .75rem .9rem !important;
+}
+
+.insight-card {
+  height: auto !important;
+  min-height: 0 !important;
+  padding: .75rem .9rem !important;
+}
+
+.insight-label {
+  min-height: 0 !important;
+}
+
+.section-intro-card {
+  margin: .25rem 0 !important;
+  padding: .65rem .9rem !important;
+}
+
+.section-intro-icon {
+  flex-basis: 2.4rem !important;
+  width: 2.4rem !important;
+  height: 2.4rem !important;
+  font-size: 1.15rem !important;
+}
+
+/* Dashboard section picker, now first in the filter panel. */
+section[data-testid="stSidebar"] .st-key-dashboard_section [data-baseweb="select"] > div {
+  border: 2px solid #1d4ed8 !important;
+  background: #eef3ff !important;
+  font-weight: 700;
+}
