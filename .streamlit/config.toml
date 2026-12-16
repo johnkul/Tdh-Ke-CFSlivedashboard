@@ -1,0 +1,5 @@
+[theme]
+# Blue primary instead of Streamlit's default red: used for focus rings,
+# selected options and sliders. 6.7:1 contrast with white text.
+primaryColor = "#1D4ED8"
+textColor = "#0F172A"
